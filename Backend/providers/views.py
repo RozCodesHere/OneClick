@@ -415,6 +415,7 @@ class ProviderDetailView(generics.RetrieveAPIView):
 
 class ProviderDashboardView(APIView):
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
 
     def get(self, request):
         if request.user.role != "provider":
@@ -480,6 +481,55 @@ class ProviderDashboardView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
+    def patch(self, request):
+        if request.user.role != "provider":
+            return Response(
+                {"error": "Only providers can update their profile."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        try:
+            profile = ProviderProfile.objects.get(
+                user=request.user
+            )
+        except ProviderProfile.DoesNotExist:
+            return Response(
+                {"error": "Provider profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        from .serializers import (
+            ProviderProfileUpdateSerializer,
+            ProviderSerializer,
+        )
+
+        update_serializer = ProviderProfileUpdateSerializer(
+            profile,
+            data=request.data,
+            partial=True,
+        )
+
+        if not update_serializer.is_valid():
+            return Response(
+                update_serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        update_serializer.save()
+
+        response_serializer = ProviderSerializer(
+            profile,
+            context={"request": request},
+        )
+
+        return Response(
+            {
+                "message": "Public profile updated successfully.",
+                "provider": response_serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 # =========================================================

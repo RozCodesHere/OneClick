@@ -27,9 +27,8 @@ class ReviewListCreateView(APIView):
 
         if provider:
             reviews = reviews.filter(
-                booking__provider_id=provider
-            )
-
+    provider_id=provider
+)
         serializer = ReviewSerializer(reviews, many=True)
 
         return Response(serializer.data)

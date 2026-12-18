@@ -14,7 +14,13 @@ from .models import (
 # SERVICE CATEGORY
 # =========================================================
 
+
 class ServiceCategorySerializer(serializers.ModelSerializer):
+
+    slug = serializers.SlugField(
+        required=False,
+        allow_blank=True,
+    )
 
     class Meta:
         model = ServiceCategory
@@ -26,6 +32,24 @@ class ServiceCategorySerializer(serializers.ModelSerializer):
             "icon",
             "is_active",
         ]
+
+    def create(self, validated_data):
+        from django.utils.text import slugify
+
+        slug = validated_data.get("slug") or slugify(
+            validated_data["name"]
+        )
+
+        base_slug = slug
+        counter = 2
+
+        while ServiceCategory.objects.filter(slug=slug).exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
+
+        validated_data["slug"] = slug
+
+        return super().create(validated_data)
 
 
 # =========================================================

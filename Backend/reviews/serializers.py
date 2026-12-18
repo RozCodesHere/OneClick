@@ -11,9 +11,9 @@ class ReviewSerializer(serializers.ModelSerializer):
     )
 
     provider = serializers.IntegerField(
-        source="booking.provider_id",
-        read_only=True,
-    )
+    source="provider_id",
+    read_only=True,
+)
 
     class Meta:
         model = Review

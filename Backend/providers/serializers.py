@@ -527,3 +527,40 @@ class ProviderOnboardingSerializer(serializers.ModelSerializer):
             )
 
         return provider
+
+
+
+
+# =========================================================
+# PROVIDER PUBLIC PROFILE UPDATE
+# =========================================================
+
+class ProviderProfileUpdateSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = ProviderProfile
+        fields = [
+            "experience",
+            "address",
+            "country",
+            "province",
+            "district",
+            "city",
+            "bio",
+            "profile_image",
+            "hourly_rate",
+        ]
+
+    def validate_hourly_rate(self, value):
+        if value <= 0:
+            raise serializers.ValidationError(
+                "Service charge must be greater than zero."
+            )
+        return value
+
+    def validate_profile_image(self, value):
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError(
+                "Profile image must be 5 MB or smaller."
+            )
+        return value

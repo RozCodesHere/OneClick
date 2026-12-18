@@ -18,6 +18,9 @@ from .views import (
     ProviderServiceDetailView,
         ProviderQuotationAcceptView,
     MessageListCreateView,
+    AdminServiceCategoryListCreateView,
+AdminServiceCategoryDetailView,
+AdminServiceCreateView,
 )
 
 
@@ -114,4 +117,23 @@ urlpatterns = [
         MessageListCreateView.as_view(),
         name="message-list-create",
     ),
+
+    path(
+    "admin/categories/",
+    AdminServiceCategoryListCreateView.as_view(),
+    name="admin-service-category-list-create",
+),
+path(
+    "admin/categories/<int:pk>/",
+    AdminServiceCategoryDetailView.as_view(),
+    name="admin-service-category-detail",
+),
+
+# ADMIN SERVICE CREATION
+path(
+    "admin/",
+    AdminServiceCreateView.as_view(),
+    name="admin-service-create",
+),
+
 ]

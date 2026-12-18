@@ -31,10 +31,72 @@ from .serializers import (
 
 class ServiceCategoryListView(ListAPIView):
 
-    queryset = ServiceCategory.objects.all()
+    queryset = ServiceCategory.objects.filter(
+        is_active=True
+    ).order_by("name")
 
     serializer_class = ServiceCategorySerializer
 
+
+
+class AdminServiceCategoryListCreateView(generics.ListCreateAPIView):
+
+    serializer_class = ServiceCategorySerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        if self.request.user.role != "admin":
+            return ServiceCategory.objects.none()
+
+        return ServiceCategory.objects.all().order_by("name")
+
+    def perform_create(self, serializer):
+        if self.request.user.role != "admin":
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Admin access required.")
+
+        serializer.save()
+
+
+class AdminServiceCategoryDetailView(generics.RetrieveUpdateDestroyAPIView):
+
+    queryset = ServiceCategory.objects.all()
+    serializer_class = ServiceCategorySerializer
+    permission_classes = [IsAuthenticated]
+
+    def check_admin(self):
+        if self.request.user.role != "admin":
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Admin access required.")
+
+    def retrieve(self, request, *args, **kwargs):
+        self.check_admin()
+        return super().retrieve(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        self.check_admin()
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        self.check_admin()
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        self.check_admin()
+
+        category = self.get_object()
+
+        if category.services.exists():
+            return Response(
+                {
+                    "detail": "This category contains services. Deactivate it instead of deleting it."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        category.delete()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 # =========================================================
 # SERVICE LIST
@@ -73,7 +135,31 @@ class ServiceListView(ListAPIView):
 
         return queryset
 
+# =========================================================
+# ADMIN SERVICE CREATE
+# =========================================================
 
+class AdminServiceCreateView(generics.CreateAPIView):
+
+    serializer_class = ServiceSerializer
+    permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+
+        if self.request.user.role != "admin":
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Admin access required.")
+
+        category = serializer.validated_data["category"]
+
+        if not category.is_active:
+            raise serializers.ValidationError({
+                "category": "Cannot add a service to an inactive category."
+            })
+
+        serializer.save()
+
+        
 # =========================================================
 # SERVICE DETAIL
 # =========================================================
