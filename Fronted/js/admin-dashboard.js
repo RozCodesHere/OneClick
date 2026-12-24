@@ -30,6 +30,7 @@ let allBookings = [];
 let allPaymentTransactions = [];
 let allProviders = [];
 let allServices = [];
+let allCategories = [];
 let allReviews = [];
 let allSupportTickets = [];
 
@@ -69,6 +70,7 @@ async function initializeDashboard() {
     loadPaymentTransactions(),
     loadProviders(),
     loadServices(),
+     loadCategories(),
     loadReviews(),
     loadSupportTickets()
 ]);
@@ -389,6 +391,45 @@ async function loadProviders() {
         allProviders
     );
 
+}
+
+
+/* =========================================================
+   LOAD ADMIN SERVICE CATEGORIES
+========================================================= */
+
+async function loadCategories() {
+
+    const data = await apiRequest("/services/admin/categories/");
+
+    allCategories = Array.isArray(data)
+        ? data
+        : Array.isArray(data.results)
+            ? data.results
+            : [];
+
+    populateNewServiceCategories();
+}
+
+
+function populateNewServiceCategories() {
+
+    const select = document.getElementById("newServiceCategory");
+
+    if (!select) return;
+
+    const activeCategories = allCategories.filter(
+        category => category.is_active
+    );
+
+    select.innerHTML = `
+        <option value="">Select category</option>
+        ${activeCategories.map(category => `
+            <option value="${category.id}">
+                ${escapeHTML(category.name)}
+            </option>
+        `).join("")}
+    `;
 }
 
 
@@ -1785,20 +1826,15 @@ function renderProviderApprovals() {
     }
 
 
-    const unverifiedProviders =
-    allProviders.filter(
-        provider =>
-            String(provider.verification_status || "")
-                .toLowerCase() !== "approved"
-    );
+   const providersToDisplay = allProviders;
 
 
-    if (!unverifiedProviders.length) {
+    if (!providersToDisplay.length) {
 
         grid.innerHTML = `
             <div class="empty-state">
                 <i class="fa-solid fa-circle-check"></i>
-                All Providers Verified
+                No providers registered yet.
             </div>
         `;
 
@@ -1808,8 +1844,8 @@ function renderProviderApprovals() {
 
 
     grid.innerHTML =
-        unverifiedProviders
-            .map(
+        providersToDisplay
+    .map(
                 function (provider) {
 
                     const name =
@@ -1830,7 +1866,11 @@ function renderProviderApprovals() {
                     const category =
                         provider.category_name ||
                         "Service Provider";
-
+const isVerified =
+    typeof provider.verified === "boolean"
+        ? provider.verified
+        : String(provider.verification_status || "")
+            .toLowerCase() === "approved";
 
                     return `
                         <article
@@ -1877,10 +1917,9 @@ function renderProviderApprovals() {
                                     </h3>
 
                                     <p>
-                                        ${escapeHTML(
-                                            category
-                                        )}
-                                    </p>
+    <strong>Status:</strong>
+    ${isVerified ? "Verified" : "Pending Verification"}
+</p>
 
                                 </div>
 
@@ -2192,27 +2231,7 @@ function renderServices() {
             .join("");
 
 
-    grid.insertAdjacentHTML(
-        "beforeend",
-        `
-            <article
-                class="service-card service-card-add disabled"
-                title="Service creation API is not configured."
-            >
-
-                <i class="fa-solid fa-plus"></i>
-
-                <strong>
-                    Add Service
-                </strong>
-
-                <small>
-                    API not configured
-                </small>
-
-            </article>
-        `
-    );
+    
 
 }
 
