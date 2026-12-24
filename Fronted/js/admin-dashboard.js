@@ -29,6 +29,7 @@ let allUsers = [];
 let allBookings = [];
 let allPaymentTransactions = [];
 let allProviders = [];
+let allProviderKYC = [];
 let allServices = [];
 let allCategories = [];
 let allReviews = [];
@@ -69,6 +70,7 @@ async function initializeDashboard() {
     loadBookings(),
     loadPaymentTransactions(),
     loadProviders(),
+    loadProviderKYC(),
     loadServices(),
      loadCategories(),
     loadReviews(),
@@ -389,6 +391,31 @@ async function loadProviders() {
     console.log(
         "REAL PROVIDERS:",
         allProviders
+    );
+
+}
+
+
+/* =========================================================
+   LOAD PROVIDER KYC SUBMISSIONS
+========================================================= */
+
+async function loadProviderKYC() {
+
+    console.log("Loading provider KYC submissions...");
+
+    const data = await apiRequest("/providers/admin/kyc/");
+
+    allProviderKYC =
+        Array.isArray(data)
+            ? data
+            : Array.isArray(data.results)
+                ? data.results
+                : [];
+
+    console.log(
+        "PROVIDER KYC SUBMISSIONS:",
+        allProviderKYC
     );
 
 }
@@ -2042,92 +2069,460 @@ const isVerified =
 }
 
 
+
 /* =========================================================
-   PROVIDER VERIFICATION
+   PROVIDER APPROVALS + KYC REVIEW
 ========================================================= */
 
-async function verifyProvider(
-    providerId,
-    verified
-) {
+function renderProviderApprovals() {
+
+    const grid = document.getElementById("providerApprovalGrid");
+
+    if (!grid) return;
+
+    if (!allProviders.length) {
+        grid.innerHTML = `
+            <div class="empty-state">
+                No providers registered yet.
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = allProviders.map(provider => {
+
+        const name = provider.full_name || "Unnamed Provider";
+        const initials = getInitials(name);
+
+        const image = normalizeMediaUrl(provider.profile_image);
+
+        const kyc = allProviderKYC.find(
+            item => String(item.provider_id) === String(provider.id)
+        );
+
+        const kycStatus = String(
+            kyc?.kyc_status || "not_submitted"
+        ).toLowerCase();
+
+        const providerStatus = String(
+            provider.verification_status || "pending"
+        ).toLowerCase();
+
+        let statusHTML = "";
+        let actionsHTML = "";
+
+        // -----------------------------------------
+        // KYC NOT SUBMITTED
+        // -----------------------------------------
+
+        if (kycStatus === "not_submitted") {
+
+            statusHTML = `
+                <p><strong>KYC:</strong> Not Submitted</p>
+                <p>Waiting for provider to submit verification documents.</p>
+            `;
+
+        }
+
+        // -----------------------------------------
+        // KYC PENDING
+        // -----------------------------------------
+
+        else if (kycStatus === "pending") {
+
+            statusHTML = `
+                <p><strong>KYC:</strong> Pending Review</p>
+                <p>Provider has submitted documents for verification.</p>
+            `;
+
+            actionsHTML = `
+                <button
+                    type="button"
+                    class="provider-view-btn"
+                    data-kyc-document="${provider.id}"
+                    data-document-type="citizenship_front"
+                >
+                    Citizenship Front
+                </button>
+
+                <button
+                    type="button"
+                    class="provider-view-btn"
+                    data-kyc-document="${provider.id}"
+                    data-document-type="citizenship_back"
+                >
+                    Citizenship Back
+                </button>
+
+                <button
+                    type="button"
+                    class="provider-view-btn"
+                    data-kyc-document="${provider.id}"
+                    data-document-type="verification_selfie"
+                >
+                    Verification Selfie
+                </button>
+
+                <button
+                    type="button"
+                    class="provider-approve-btn"
+                    data-review-kyc="${kyc.kyc_id}"
+                    data-review-status="approved"
+                >
+                    Approve KYC
+                </button>
+
+                <button
+                    type="button"
+                    class="provider-reject-btn"
+                    data-review-kyc="${kyc.kyc_id}"
+                    data-review-status="rejected"
+                >
+                    Reject KYC
+                </button>
+            `;
+
+        }
+
+        // -----------------------------------------
+        // KYC REJECTED
+        // -----------------------------------------
+
+        else if (kycStatus === "rejected") {
+
+            statusHTML = `
+                <p><strong>KYC:</strong> Rejected</p>
+
+                <p>
+                    <strong>Reason:</strong>
+                    ${escapeHTML(
+                        kyc.rejection_reason || "No reason provided."
+                    )}
+                </p>
+
+                <p>Waiting for the provider to resubmit KYC documents.</p>
+            `;
+
+        }
+
+        // -----------------------------------------
+        // KYC APPROVED
+        // -----------------------------------------
+
+        else if (kycStatus === "approved") {
+
+            if (providerStatus === "approved") {
+
+                statusHTML = `
+                    <p><strong>KYC:</strong> Approved</p>
+                    <p><strong>Provider Application:</strong> Approved</p>
+                    <p>Provider is fully verified.</p>
+                `;
+
+            } else {
+
+                statusHTML = `
+                    <p><strong>KYC:</strong> Approved</p>
+                    <p><strong>Provider Application:</strong> Pending Approval</p>
+                    <p>KYC is complete. The provider application can now be approved.</p>
+                `;
+
+                actionsHTML = `
+                    <button
+                        type="button"
+                        class="provider-approve-btn"
+                        data-approve-provider="${provider.id}"
+                    >
+                        Approve Provider Application
+                    </button>
+                `;
+
+            }
+
+        }
+
+        return `
+            <article class="provider-approval-card">
+
+                <div class="provider-card-top">
+
+                    <div class="provider-avatar">
+                        ${
+                            image
+                                ? `
+                                    <img
+                                        src="${escapeAttribute(image)}"
+                                        alt="${escapeAttribute(name)}"
+                                        onerror="this.style.display='none'; this.parentElement.textContent='${escapeAttribute(initials)}';"
+                                    >
+                                `
+                                : escapeHTML(initials)
+                        }
+                    </div>
+
+                    <div>
+                        <h3>${escapeHTML(name)}</h3>
+
+                        <p>
+                            <strong>Provider ID:</strong>
+                            ${escapeHTML(String(provider.id))}
+                        </p>
+                    </div>
+
+                </div>
+
+                <div class="provider-details">
+
+                    <div class="provider-detail">
+                        <span>Category</span>
+                        <strong>
+                            ${escapeHTML(provider.category_name || "—")}
+                        </strong>
+                    </div>
+
+                    <div class="provider-detail">
+                        <span>Experience</span>
+                        <strong>
+                            ${escapeHTML(
+                                provider.experience != null
+                                    ? `${provider.experience} years`
+                                    : "—"
+                            )}
+                        </strong>
+                    </div>
+
+                    <div class="provider-detail">
+                        <span>Hourly Rate</span>
+                        <strong>
+                            ${formatCurrency(provider.hourly_rate)}
+                        </strong>
+                    </div>
+
+                    <div class="provider-detail">
+                        <span>Address</span>
+                        <strong>
+                            ${escapeHTML(provider.address || "—")}
+                        </strong>
+                    </div>
+
+                </div>
+
+                <div class="provider-kyc-details">
+                    ${statusHTML}
+                </div>
+
+                <div class="provider-actions">
+
+                    <a
+                        href="admin-providers.html?provider_id=${encodeURIComponent(provider.id)}"
+                        class="provider-view-btn"
+                    >
+                        <i class="fa-solid fa-eye"></i>
+                        View Details
+                    </a>
+
+                    ${actionsHTML}
+
+                </div>
+
+            </article>
+        `;
+
+    }).join("");
+
+}
+
+
+/* =========================================================
+   ADMIN KYC REVIEW
+========================================================= */
+
+async function reviewProviderKYC(kycId, decision) {
+
+    let rejectionReason = "";
+
+    if (decision === "rejected") {
+
+        rejectionReason = window.prompt(
+            "Enter the reason for rejecting this KYC submission:"
+        );
+
+        if (rejectionReason === null) return;
+
+        rejectionReason = rejectionReason.trim();
+
+        if (!rejectionReason) {
+            showToast(
+                "A rejection reason is required.",
+                "error"
+            );
+            return;
+        }
+
+    }
 
     try {
 
-        const button =
-            document.querySelector(
-                `[data-verify-provider="${providerId}"],
-                 [data-reject-provider="${providerId}"]`
-            );
-
-
-        if (button) {
-
-            button.disabled = true;
-
-        }
-
-
-        const response =
-            await apiRequest(
-                `/users/admin/providers/${providerId}/verify/`,
-                {
-                    method: "PATCH",
-                    body: {
-                        verified: verified
-                    }
+        await apiRequest(
+            `/providers/admin/kyc/${kycId}/`,
+            {
+                method: "PATCH",
+                body: {
+                    status: decision,
+                    rejection_reason: rejectionReason
                 }
-            );
-
-
-        console.log(
-            "PROVIDER VERIFICATION RESPONSE:",
-            response
+            }
         );
 
+        showToast(
+            decision === "approved"
+                ? "KYC approved successfully."
+                : "KYC rejected successfully."
+        );
 
-        const provider =
-            allProviders.find(
-                item =>
-                    String(item.id) ===
-                    String(providerId)
-            );
-
-
-        if (provider) {
-
-            provider.verified =
-                verified;
-
-        }
-
+        await loadProviderKYC();
 
         renderProviderApprovals();
 
-
-        showToast(
-            verified
-                ? "Provider approved successfully."
-                : "Provider verification removed."
-        );
-
-
     } catch (error) {
 
-        console.error(
-            "Provider verification failed:",
-            error
-        );
-
+        console.error("KYC review failed:", error);
 
         showToast(
-            error.message ||
-            "Unable to update provider verification.",
+            error.message || "Unable to review KYC.",
             "error"
         );
 
     }
 
 }
+
+
+/* =========================================================
+   OPEN PRIVATE KYC DOCUMENT
+========================================================= */
+
+async function openProviderKYCDocument(providerId, documentType) {
+
+    const documentWindow = window.open("", "_blank");
+
+    if (!documentWindow) {
+        showToast(
+            "Please allow pop-ups to view KYC documents.",
+            "error"
+        );
+        return;
+    }
+
+    documentWindow.document.write(
+        "<p style='font-family:Arial;padding:20px'>Loading secure document...</p>"
+    );
+
+    try {
+
+        const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+
+        const response = await fetch(
+            `${API_BASE}/providers/kyc/documents/${providerId}/${documentType}/`,
+            {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        if (!response.ok) {
+
+            let message = "Unable to open KYC document.";
+
+            try {
+                const errorData = await response.json();
+                message = errorData.error || message;
+            } catch (_) {}
+
+            throw new Error(message);
+
+        }
+
+        const blob = await response.blob();
+
+        const documentUrl = URL.createObjectURL(blob);
+
+        documentWindow.location.href = documentUrl;
+
+        setTimeout(() => {
+            URL.revokeObjectURL(documentUrl);
+        }, 60000);
+
+    } catch (error) {
+
+        console.error("KYC document error:", error);
+
+        documentWindow.close();
+
+        showToast(
+            error.message || "Unable to open KYC document.",
+            "error"
+        );
+
+    }
+
+}
+
+
+/* =========================================================
+   FINAL PROVIDER APPLICATION APPROVAL
+========================================================= */
+
+async function verifyProvider(providerId) {
+
+    const kyc = allProviderKYC.find(
+        item => String(item.provider_id) === String(providerId)
+    );
+
+    if (!kyc || kyc.kyc_status !== "approved") {
+
+        showToast(
+            "KYC must be approved before approving this provider.",
+            "error"
+        );
+
+        return;
+
+    }
+
+    try {
+
+        await apiRequest(
+            `/users/admin/providers/${providerId}/verify/`,
+            {
+                method: "PATCH",
+                body: {
+                    verification_status: "approved"
+                }
+            }
+        );
+
+        showToast("Provider application approved successfully.");
+
+        await loadProviders();
+
+        renderProviderApprovals();
+
+    } catch (error) {
+
+        console.error("Provider approval failed:", error);
+
+        showToast(
+            error.message || "Unable to approve provider.",
+            "error"
+        );
+
+    }
+
+}
+
 
 
 /* =========================================================
@@ -5329,55 +5724,114 @@ function setupBackToTop() {
    PROVIDER BUTTON EVENTS
 ========================================================= */
 
+
+
 function setupProviderActions() {
 
-    document.addEventListener(
-        "click",
-        function (event) {
+    document.addEventListener("click", async function (event) {
 
-            const approve =
-                event.target.closest(
-                    "[data-verify-provider]"
-                );
+        // -----------------------------------------
+        // KYC APPROVE / REJECT
+        // -----------------------------------------
 
+        const kycButton = event.target.closest("[data-review-kyc]");
 
-            if (approve) {
+        if (kycButton) {
 
-                const providerId =
-                    approve.dataset.verifyProvider;
+            const kycId = kycButton.dataset.reviewKyc;
+            const decision = kycButton.dataset.reviewStatus;
 
+            if (!kycId || !decision) return;
 
-                verifyProvider(
-                    providerId,
-                    true
-                );
+            await reviewProviderKYC(kycId, decision);
 
-                return;
-
-            }
-
-
-            const reject =
-                event.target.closest(
-                    "[data-reject-provider]"
-                );
-
-
-            if (reject) {
-
-                const providerId =
-                    reject.dataset.rejectProvider;
-
-
-                verifyProvider(
-                    providerId,
-                    false
-                );
-
-            }
-
+            return;
         }
-    );
+
+        // -----------------------------------------
+        // VIEW KYC DOCUMENT
+        // -----------------------------------------
+
+        const documentButton = event.target.closest("[data-kyc-document]");
+
+        if (documentButton) {
+
+            const providerId = documentButton.dataset.kycDocument;
+            const documentType = documentButton.dataset.documentType;
+
+            if (!providerId || !documentType) return;
+
+            openProviderKYCDocument(providerId, documentType);
+
+            return;
+        }
+
+        // -----------------------------------------
+        // APPROVE PROVIDER APPLICATION
+        // -----------------------------------------
+
+        const approveButton = event.target.closest("[data-verify-provider]");
+
+        if (approveButton) {
+
+            const providerId = approveButton.dataset.verifyProvider;
+
+            if (!providerId) return;
+
+            await verifyProvider(providerId);
+
+            return;
+        }
+
+        // -----------------------------------------
+        // REJECT PROVIDER APPLICATION
+        // -----------------------------------------
+
+        const rejectButton = event.target.closest("[data-reject-provider]");
+
+        if (rejectButton) {
+
+            const providerId = rejectButton.dataset.rejectProvider;
+
+            if (!providerId) return;
+
+            const confirmed = confirm(
+                "Are you sure you want to reject this provider application?"
+            );
+
+            if (!confirmed) return;
+
+            try {
+
+                await apiRequest(
+                    `/users/admin/providers/${providerId}/verify/`,
+                    {
+                        method: "PATCH",
+                        body: {
+                            verification_status: "rejected"
+                        }
+                    }
+                );
+
+                showToast("Provider application rejected successfully.");
+
+                await loadProviders();
+
+                renderProviderApprovals();
+
+            } catch (error) {
+
+                console.error("Provider rejection failed:", error);
+
+                showToast(
+                    error.message || "Unable to reject provider.",
+                    "error"
+                );
+
+            }
+        }
+
+    });
 
 }
 
@@ -6312,49 +6766,26 @@ function getInitials(
    HELPERS — MEDIA
 ========================================================= */
 
-function normalizeMediaUrl(
-    value
-) {
 
-    if (!value) {
-        return "";
+function normalizeMediaUrl(value) {
+
+    if (!value) return "";
+
+    const mediaValue = String(value).trim();
+
+    if (!mediaValue) return "";
+
+    if (/^https?:\/\//i.test(mediaValue)) {
+        return mediaValue;
     }
 
+    const baseUrl = API_BASE.replace(/\/api\/?$/, "");
 
-    if (
-        value.startsWith(
-            "http://"
-        ) ||
-        value.startsWith(
-            "https://"
-        )
-    ) {
-
-        return value;
-
+    if (mediaValue.startsWith("/")) {
+        return baseUrl + mediaValue;
     }
 
-
-    if (
-        value.startsWith(
-            "/"
-        )
-    ) {
-
-      return (
-    API_BASE.replace("/api", "") +
-    value
-);
-
-    }
-
-
-    return (
-    API_BASE.replace("/api", "") +
-    "/media/" +
-    value
-);
-
+    return baseUrl + "/media/" + mediaValue;
 }
 
 
@@ -6412,95 +6843,47 @@ function escapeAttribute(
 }
 
 
+
 /* =========================================================
-   TOAST
+   TOAST NOTIFICATION
 ========================================================= */
 
-function showToast(
-    message,
-    type = "success"
-) {
 
-    const existing =
-        document.querySelector(
-            ".oneclick-toast"
-        );
+function showToast(message, type = "success") {
 
+    const existingToast = document.querySelector(".oneclick-toast");
 
-    if (existing) {
-
-        existing.remove();
-
+    if (existingToast) {
+        existingToast.remove();
     }
 
+    const toast = document.createElement("div");
 
-    const toast =
-        document.createElement(
-            "div"
-        );
+    toast.className = "oneclick-toast";
 
+    Object.assign(toast.style, {
+        position: "fixed",
+        right: "20px",
+        bottom: "20px",
+        zIndex: "9999",
+        padding: "12px 16px",
+        borderRadius: "10px",
+        background: type === "error" ? "#e74c3c" : "#27ae60",
+        color: "#ffffff",
+        fontFamily: "Poppins, sans-serif",
+        fontSize: "12px",
+        fontWeight: "600",
+        boxShadow: "0 10px 30px rgba(0,0,0,.18)",
+        maxWidth: "350px"
+    });
 
-    toast.className =
-        "oneclick-toast";
+    toast.textContent = String(message);
 
+    document.body.appendChild(toast);
 
-    toast.style.position =
-        "fixed";
-
-    toast.style.right =
-        "20px";
-
-    toast.style.bottom =
-        "20px";
-
-    toast.style.zIndex =
-        "9999";
-
-    toast.style.padding =
-        "12px 16px";
-
-    toast.style.borderRadius =
-        "10px";
-
-    toast.style.background =
-        type === "error"
-            ? "#e74c3c"
-            : "#27ae60";
-
-    toast.style.color =
-        "#ffffff";
-
-    toast.style.fontFamily =
-        "Poppins, sans-serif";
-
-    toast.style.fontSize =
-        "11px";
-
-    toast.style.fontWeight =
-        "600";
-
-    toast.style.boxShadow =
-        "0 10px 30px rgba(0,0,0,.18)";
-
-
-    toast.textContent =
-        message;
-
-
-    document.body.appendChild(
-        toast
-    );
-
-
-    setTimeout(
-        function () {
-
-            toast.remove();
-
-        },
-        3000
-    );
-
+    setTimeout(function () {
+        toast.remove();
+    }, 3000);
 }
 
 
@@ -6508,57 +6891,41 @@ function showToast(
    GLOBAL ERROR
 ========================================================= */
 
-function showGlobalError(
-    message
-) {
 
-    const main =
-        document.querySelector(
-            ".page-content"
-        );
+function showGlobalError(message) {
 
+    const main = document.querySelector(".page-content");
 
-    if (!main) {
-        return;
+    if (!main) return;
+
+    const existingError = main.querySelector(".global-dashboard-error");
+
+    if (existingError) {
+        existingError.remove();
     }
 
+    const error = document.createElement("div");
 
-    const error =
-        document.createElement(
-            "div"
-        );
+    error.className = "not-configured-card global-dashboard-error";
 
+    error.style.marginBottom = "20px";
 
-    error.className =
-        "not-configured-card";
+    const icon = document.createElement("i");
+    icon.className = "fa-solid fa-triangle-exclamation";
 
+    const heading = document.createElement("h3");
+    heading.textContent = "Dashboard Loading Error";
 
-    error.style.marginBottom =
-        "20px";
+    const description = document.createElement("p");
+    description.textContent = String(message || "Something went wrong.");
 
+    error.appendChild(icon);
+    error.appendChild(heading);
+    error.appendChild(description);
 
-    error.innerHTML = `
-
-        <i class="fa-solid fa-triangle-exclamation"></i>
-
-        <h3>
-            Dashboard Loading Error
-        </h3>
-
-        <p>
-            ${escapeHTML(
-                message
-            )}
-        </p>
-
-    `;
-
-
-    main.prepend(
-        error
-    );
-
+    main.prepend(error);
 }
+
 
 
 /* =========================================================
@@ -6567,81 +6934,41 @@ function showGlobalError(
 
 let chartResizeTimer = null;
 
+window.addEventListener("resize", function () {
 
-window.addEventListener(
-    "resize",
-    function () {
+    clearTimeout(chartResizeTimer);
 
-        clearTimeout(
-            chartResizeTimer
-        );
+    chartResizeTimer = setTimeout(function () {
+        renderAnalytics();
+    }, 200);
 
-
-        chartResizeTimer =
-            setTimeout(
-                function () {
-
-                    renderAnalytics();
-
-                },
-                200
-            );
-
-    }
-);
+});
 
 
 /* =========================================================
    KEYBOARD ESCAPE
 ========================================================= */
 
-document.addEventListener(
-    "keydown",
-    function (event) {
+document.addEventListener("keydown", function (event) {
 
-        if (
-            event.key ===
-            "Escape"
-        ) {
+    if (event.key === "Escape") {
 
-            closeSidebar();
+        closeSidebar();
 
+        document.querySelectorAll(".topbar-dropdown.open")
+            .forEach(function (dropdown) {
+                dropdown.classList.remove("open");
+            });
 
-            document
-                .querySelectorAll(
-                    ".topbar-dropdown.open"
-                )
-                .forEach(
-                    function (dropdown) {
+        const results = document.getElementById("searchResults");
 
-                        dropdown.classList.remove(
-                            "open"
-                        );
-
-                    }
-                );
-
-
-            const results =
-                document.getElementById(
-                    "searchResults"
-                );
-
-
-            if (results) {
-
-                results.classList.remove(
-                    "active"
-                );
-
-            }
-
+        if (results) {
+            results.classList.remove("active");
         }
 
     }
-);
 
-
+});
 
 
 /* =========================================================
@@ -6668,19 +6995,30 @@ async function loadAdminNotificationDropdown() {
             ? data
             : (data.results || []);
 
+        // Calculate unread notifications
         const unreadCount = notifications.filter(
             item => !item.is_read
         ).length;
 
-        // Update unread badge
+        // Update notification badge
         if (badge) {
+
             badge.textContent = unreadCount;
-            badge.style.display =
-                unreadCount > 0 ? "inline-flex" : "none";
+
+            badge.style.display = unreadCount > 0
+                ? "inline-flex"
+                : "none";
         }
 
-        // Show latest five notifications
-        const latest = notifications.slice(0, 5);
+        // Sort newest notifications first
+        const sortedNotifications = [...notifications].sort(
+            (a, b) =>
+                new Date(b.created_at || 0) -
+                new Date(a.created_at || 0)
+        );
+
+        // Display latest five notifications
+        const latest = sortedNotifications.slice(0, 5);
 
         container.innerHTML = "";
 
@@ -6702,21 +7040,25 @@ async function loadAdminNotificationDropdown() {
         latest.forEach(function (item) {
 
             const notification = document.createElement("div");
+
             notification.className = "dropdown-item";
+
+            if (!item.is_read) {
+                notification.classList.add("unread");
+            }
 
             const content = document.createElement("div");
 
             const title = document.createElement("strong");
+
             title.textContent = item.title || "Notification";
 
-            if (!item.is_read) {
-                title.style.fontWeight = "700";
-            }
-
             const message = document.createElement("small");
+
             message.textContent = item.message || "";
 
             const date = document.createElement("small");
+
             date.textContent = item.created_at
                 ? new Date(item.created_at).toLocaleString()
                 : "";
@@ -6737,6 +7079,13 @@ async function loadAdminNotificationDropdown() {
             "Admin notification loading error:",
             error
         );
+
+        container.innerHTML = `
+            <div class="dropdown-item notification-empty">
+                <strong>Unable to load notifications</strong>
+                <small>Please try again later.</small>
+            </div>
+        `;
 
     }
 }

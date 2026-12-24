@@ -167,6 +167,110 @@
 
         </div>
 
+
+       <!-- SERVICE CATEGORY MANAGEMENT -->
+       <section class="category-management mt-4 mb-4">
+
+           <h2>Service Categories</h2>
+           <p>Manage categories available on OneClick.</p>
+
+           <form id="categoryForm" class="row g-2 mb-4">
+
+               <div class="col-md-5">
+                   <input
+                       type="text"
+                       id="categoryName"
+                       class="form-control"
+                       placeholder="Category name"
+                       maxlength="100"
+                       required
+                   >
+               </div>
+
+               <div class="col-md-4">
+                   <input
+                       type="text"
+                       id="categoryIcon"
+                       class="form-control"
+                       placeholder="Icon class (optional)"
+                   >
+               </div>
+
+               <div class="col-md-3">
+                   <button
+                       type="submit"
+                       class="btn btn-primary w-100"
+                   >
+                       <i class="fa-solid fa-plus"></i>
+                       Add Category
+                   </button>
+               </div>
+
+           </form>
+
+           <div id="categoryMessage"></div>
+
+           <div id="categoryList">
+               Loading categories...
+           </div>
+
+       </section>
+       <!-- END CATEGORY MANAGEMENT -->
+
+  <!-- ADD NEW SERVICE -->
+<section class="category-management mt-4 mb-4">
+
+    <h2>Add New Service</h2>
+    <p>Create a service under an active category.</p>
+
+    <form id="newServiceForm" class="row g-3">
+
+        <div class="col-md-6">
+            <label class="form-label" for="newServiceName">Service Name</label>
+            <input type="text" id="newServiceName"
+                class="form-control" maxlength="150" required>
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label" for="newServiceCategory">Category</label>
+            <select id="newServiceCategory" class="form-select" required>
+                <option value="">Select category</option>
+            </select>
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label" for="newServicePrice">Base Price (NPR)</label>
+            <input type="number" id="newServicePrice"
+                class="form-control" min="0" step="0.01" required>
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label" for="newServiceDuration">
+                Estimated Duration (minutes)
+            </label>
+            <input type="number" id="newServiceDuration"
+                class="form-control" min="1" required>
+        </div>
+
+        <div class="col-12">
+            <label class="form-label" for="newServiceDescription">Description</label>
+            <textarea id="newServiceDescription"
+                class="form-control" rows="3"></textarea>
+        </div>
+
+        <div class="col-12" id="newServiceMessage"></div>
+
+        <div class="col-12">
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-plus"></i> Save Service
+            </button>
+        </div>
+
+    </form>
+
+</section>
+<!-- END ADD NEW SERVICE -->
+
         <div
             class="service-grid"
             id="serviceGrid"

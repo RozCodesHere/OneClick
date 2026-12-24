@@ -17,8 +17,8 @@ const PROVIDERS_API =
 const SAVED_PROVIDERS_API =
     `${API_BASE}/providers/saved-providers/`;
 
-const SERVICES_API =
-    `${API_BASE}/services/`;
+const CATEGORIES_API =
+    `${API_BASE}/services/categories/`;
 
     const CURRENT_USER_API =
     `${API_BASE}/users/me/`;
@@ -536,9 +536,7 @@ allProviders = providerResults.filter(function (provider) {
          * Create category dropdown.
          */
 
-        populateCategoryFilter(
-            allProviders
-        );
+       await populateCategoryFilter();
 
 
         /*
@@ -695,94 +693,48 @@ async function loadSavedProviders() {
 POPULATE CATEGORY DROPDOWN
 ========================================================= */
 
-function populateCategoryFilter(
-    providers
-) {
+async function populateCategoryFilter() {
 
-    const select =
-        document.querySelector(
-            "#providerCategorySelect"
-        );
+    const select = document.querySelector(
+        "#providerCategorySelect"
+    );
 
-    if (!select) {
-
-        return;
-
-    }
-
+    if (!select) return;
 
     select.innerHTML = `
-        <option value="">
-            All Categories
-        </option>
+        <option value="">All Categories</option>
     `;
 
+    try {
+        const response = await fetch(CATEGORIES_API);
 
-    const categories =
-        new Map();
-
-
-    providers.forEach(
-        function (provider) {
-
-            const categoryId =
-                provider.category;
-
-            const categoryName =
-                provider.category_name;
-
-
-            if (
-                categoryId &&
-                categoryName
-            ) {
-
-                categories.set(
-                    String(categoryId),
-                    categoryName
-                );
-
-            }
-
+        if (!response.ok) {
+            throw new Error("Failed to load categories.");
         }
-    );
 
+        const data = await response.json();
 
-    const sortedCategories =
-        Array.from(
-            categories.entries()
-        ).sort(
-            function (a, b) {
+        const categories = Array.isArray(data)
+            ? data
+            : Array.isArray(data.results)
+                ? data.results
+                : [];
 
-                return a[1].localeCompare(
-                    b[1]
-                );
+        categories
+            .filter(category => category.is_active !== false)
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .forEach(category => {
+                const option = document.createElement("option");
 
-            }
-        );
+                option.value = category.id;
+                option.textContent = category.name;
 
+                select.appendChild(option);
+            });
 
-    sortedCategories.forEach(
-        function (category) {
-
-            const option =
-                document.createElement(
-                    "option"
-                );
-
-            option.value =
-                category[0];
-
-            option.textContent =
-                category[1];
-
-            select.appendChild(
-                option
-            );
-
-        }
-    );
-
+    } catch (error) {
+        console.error("Error loading categories:", error);
+    }
 }
 
 

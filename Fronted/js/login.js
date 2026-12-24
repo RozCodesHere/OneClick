@@ -46,8 +46,7 @@ var BACKEND_URL = USE_LOCAL_BACKEND
 
 var API_URL = BACKEND_URL + '/api/users/login/';
 var GOOGLE_API_URL = BACKEND_URL + '/api/users/login/google/';
-console.log("Current website:", window.location.origin);
-console.log("Selected backend:", BACKEND_URL);
+
 
 
     var GOOGLE_CLIENT_ID =
@@ -85,12 +84,10 @@ console.log("Selected backend:", BACKEND_URL);
        EMAIL VALIDATION
     ===================================================== */
 
-    
-function isValidEmail(value) {
-    var pattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return pattern.test(value.trim());
-}
-
+    function isValidEmail(value) {
+        var pattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        return pattern.test(value.trim());
+    }
 
     function setFieldValidity(input, valid) {
         if (!input) return;

@@ -12,6 +12,181 @@ let allServices = [];
 let allProviders = [];
 
 
+let allCategories = [];
+
+async function loadCategories() {
+
+    const data = await apiRequest("/services/admin/categories/");
+
+    allCategories = Array.isArray(data)
+        ? data
+        : Array.isArray(data.results)
+            ? data.results
+            : [];
+
+    renderCategories();
+populateServiceCategoryDropdown();
+}
+
+
+function renderCategories() {
+
+    const container = document.getElementById("categoryList");
+
+    if (!container) return;
+
+    if (!allCategories.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                No categories found.
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = allCategories.map(category => `
+        <div class="d-flex justify-content-between align-items-center border rounded p-3 mb-2">
+
+            <div>
+                <strong>${escapeHTML(category.name)}</strong>
+                <div class="text-muted small">
+                    ${escapeHTML(category.slug || "")}
+                    · ${category.is_active ? "Active" : "Inactive"}
+                </div>
+            </div>
+
+            <div class="d-flex gap-2">
+
+                <button
+                    type="button"
+                    class="btn btn-sm btn-outline-primary"
+                    onclick="editCategory(${category.id})"
+                >
+                    Edit
+                </button>
+
+                <button
+                    type="button"
+                    class="btn btn-sm ${category.is_active ? "btn-outline-danger" : "btn-outline-success"}"
+                    onclick="toggleCategory(${category.id}, ${!category.is_active})"
+                >
+                    ${category.is_active ? "Deactivate" : "Activate"}
+                </button>
+
+            </div>
+
+        </div>
+    `).join("");
+}
+
+
+async function saveCategory(event) {
+
+    event.preventDefault();
+
+    const nameInput = document.getElementById("categoryName");
+    const iconInput = document.getElementById("categoryIcon");
+    const message = document.getElementById("categoryMessage");
+
+    const name = nameInput.value.trim();
+    const icon = iconInput.value.trim();
+
+    if (!name) return;
+
+    try {
+
+        await apiRequest("/services/admin/categories/", {
+            method: "POST",
+            body: { name, icon }
+        });
+
+        message.innerHTML = `
+            <div class="alert alert-success">
+                Category added successfully.
+            </div>
+        `;
+
+        nameInput.value = "";
+        iconInput.value = "";
+
+        await loadCategories();
+
+    } catch (error) {
+
+        message.innerHTML = `
+            <div class="alert alert-danger">
+                ${escapeHTML(error.message)}
+            </div>
+        `;
+    }
+}
+
+
+async function editCategory(id) {
+
+    const category = allCategories.find(item => item.id === id);
+
+    if (!category) return;
+
+    const name = prompt("Enter category name:", category.name);
+
+    if (name === null || !name.trim()) return;
+
+    const icon = prompt("Enter icon class:", category.icon || "");
+
+    if (icon === null) return;
+
+    try {
+
+        await apiRequest(`/services/admin/categories/${id}/`, {
+            method: "PATCH",
+            body: {
+                name: name.trim(),
+                icon: icon.trim()
+            }
+        });
+
+        await loadCategories();
+
+        alert("Category updated successfully.");
+
+    } catch (error) {
+
+        alert(error.message);
+    }
+}
+
+
+async function toggleCategory(id, isActive) {
+
+    const category = allCategories.find(item => item.id === id);
+
+    if (!category) return;
+
+    const action = isActive ? "activate" : "deactivate";
+
+    if (!confirm(`Are you sure you want to ${action} "${category.name}"?`)) {
+        return;
+    }
+
+    try {
+
+        await apiRequest(`/services/admin/categories/${id}/`, {
+            method: "PATCH",
+            body: { is_active: isActive }
+        });
+
+        await loadCategories();
+
+        alert(`Category ${action}d successfully.`);
+
+    } catch (error) {
+
+        alert(error.message);
+    }
+}
+
+
 document.addEventListener("DOMContentLoaded", async function () {
 
     try {
@@ -19,11 +194,25 @@ document.addEventListener("DOMContentLoaded", async function () {
         await loadCurrentAdmin();
 
         await Promise.all([
-            loadServices(),
-            loadProviders()
-        ]);
+    loadServices(),
+    loadProviders(),
+    loadCategories()
+]);
 
-        renderServices();
+renderServices();
+
+const categoryForm = document.getElementById("categoryForm");
+
+if (categoryForm) {
+    categoryForm.addEventListener("submit", saveCategory);
+}
+
+const newServiceForm = document.getElementById("newServiceForm");
+
+if (newServiceForm) {
+    newServiceForm.addEventListener("submit", saveNewService);
+}
+
 
     } catch (error) {
 
@@ -45,21 +234,26 @@ document.addEventListener("DOMContentLoaded", async function () {
 });
 
 
-async function apiRequest(url) {
+
+async function apiRequest(url, options = {}) {
 
     const token = localStorage.getItem(ACCESS_TOKEN_KEY);
 
     const response = await fetch(
-    url.startsWith("http") ? url : `${API_BASE}${url}`,
-    {
-        method: "GET",
-        headers: {
-            "Content-Type": "application/json",
-            ...(token ? {
-                Authorization: `Bearer ${token}`
+        url.startsWith("http") ? url : `${API_BASE}${url}`,
+        {
+            method: options.method || "GET",
+            headers: {
+                "Content-Type": "application/json",
+                ...(token ? {
+                    Authorization: `Bearer ${token}`
+                } : {})
+            },
+            ...(options.body ? {
+                body: JSON.stringify(options.body)
             } : {})
         }
-    });
+    );
 
     if (response.status === 401) {
 
@@ -69,18 +263,24 @@ async function apiRequest(url) {
         window.location.href = "login.html";
 
         throw new Error("Authentication expired.");
-
     }
 
-    const data = await response.json();
+    if (response.status === 204) {
+        return null;
+    }
+
+    const text = await response.text();
+    const data = text ? JSON.parse(text) : null;
 
     if (!response.ok) {
-        throw new Error(data.detail || "API request failed.");
+        throw new Error(
+            data?.detail || "API request failed."
+        );
     }
 
     return data;
-
 }
+
 
 
 async function loadCurrentAdmin() {
@@ -142,7 +342,72 @@ async function loadProviders() {
 
 }
 
+async function saveNewService(event) {
 
+    event.preventDefault();
+
+    const message = document.getElementById("newServiceMessage");
+
+    const serviceData = {
+        name: document.getElementById("newServiceName").value.trim(),
+        category: Number(document.getElementById("newServiceCategory").value),
+        base_price: Number(document.getElementById("newServicePrice").value),
+        estimated_duration: Number(document.getElementById("newServiceDuration").value),
+        description: document.getElementById("newServiceDescription").value.trim(),
+        is_active: true
+    };
+
+    if (
+        !serviceData.name ||
+        !serviceData.category ||
+        !Number.isFinite(serviceData.base_price) ||
+        serviceData.base_price < 0 ||
+        !Number.isInteger(serviceData.estimated_duration) ||
+        serviceData.estimated_duration < 1
+    ) {
+        message.innerHTML = `
+            <div class="alert alert-danger">
+                Please enter valid service details.
+            </div>
+        `;
+        return;
+    }
+
+    try {
+
+        message.innerHTML = `
+            <div class="alert alert-info">Saving service...</div>
+        `;
+
+        await apiRequest("/services/admin/", {
+            method: "POST",
+            body: serviceData
+        });
+
+        await loadServices();
+
+        renderServices();
+
+        document.getElementById("newServiceForm").reset();
+
+        message.innerHTML = `
+            <div class="alert alert-success">
+                Service added successfully!
+            </div>
+        `;
+
+    } catch (error) {
+
+        console.error("SERVICE CREATION ERROR:", error);
+
+        message.innerHTML = `
+            <div class="alert alert-danger">
+                ${escapeHTML(error.message)}
+            </div>
+        `;
+
+    }
+}
 
 function renderServices() {
 
@@ -279,6 +544,25 @@ enrolled in this service
 
 }
 
+function populateServiceCategoryDropdown() {
+
+    const select = document.getElementById("newServiceCategory");
+
+    if (!select) return;
+
+    const activeCategories = allCategories.filter(
+        category => category.is_active
+    );
+
+    select.innerHTML = `
+        <option value="">Select category</option>
+        ${activeCategories.map(category => `
+            <option value="${category.id}">
+                ${escapeHTML(category.name)}
+            </option>
+        `).join("")}
+    `;
+}
 
 
 
@@ -287,17 +571,33 @@ function getServiceIcon(name = "") {
 
     const value = name.toLowerCase();
 
-    if (value.includes("clean")) return "fa-solid fa-broom";
+    if (
+        value.includes("clean") ||
+        value.includes("carpet")
+    ) return "fa-solid fa-broom";
+
     if (value.includes("electric")) return "fa-solid fa-bolt";
+
     if (value.includes("plumb")) return "fa-solid fa-faucet";
-    if (value.includes("car") || value.includes("vehicle")) return "fa-solid fa-car";
-    if (value.includes("bike") || value.includes("motorcycle")) return "fa-solid fa-motorcycle";
+
+    if (
+        value.includes("car") ||
+        value.includes("vehicle")
+    ) return "fa-solid fa-car";
+
+    if (
+        value.includes("bike") ||
+        value.includes("motorcycle")
+    ) return "fa-solid fa-motorcycle";
+
     if (value.includes("paint")) return "fa-solid fa-paint-roller";
+
     if (value.includes("repair")) return "fa-solid fa-screwdriver-wrench";
 
     return "fa-solid fa-house";
-
 }
+
+
 
 function getVerificationLabel(status) {
 
