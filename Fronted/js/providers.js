@@ -1360,7 +1360,8 @@ function renderProviderCard(
      */
 
     const verified =
-        provider.verification_status === "approved";
+    provider.is_verified === true;
+      
 
 
     /*

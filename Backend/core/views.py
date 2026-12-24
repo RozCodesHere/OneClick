@@ -13,9 +13,10 @@ def public_stats(request):
     """
 
     approved_providers = ProviderProfile.objects.filter(
-        verification_status=ProviderProfile.APPROVED,
-        available=True,
-    ).count()
+    verification_status=ProviderProfile.APPROVED,
+    kyc__status="approved",
+    available=True,
+).count()
 
     customers = User.objects.filter(
         role="customer"

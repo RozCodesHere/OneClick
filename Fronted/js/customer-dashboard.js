@@ -2906,6 +2906,7 @@ if (location.city) {
         }
     }
 }
+
 /* =========================================================
    RENDER PROVIDERS
    ========================================================= */
@@ -2928,45 +2929,38 @@ function renderProviderResults(
         );
 
     if (subtitleElement) {
-
-        subtitleElement.textContent =
-            subtitle;
-
+        subtitleElement.textContent = subtitle;
     }
 
-   if (!providers.length) {
+    // Only show providers whose KYC verification is approved.
+    const verifiedProviders =
+        Array.isArray(providers)
+            ? providers.filter(
+                provider => provider.is_verified === true
+            )
+            : [];
 
-    grid.innerHTML = `
+    if (!verifiedProviders.length) {
 
-        <div class="col-12">
-
-            <div class="oc-loading-state">
-
-                <i class="fa-solid fa-magnifying-glass"></i>
-
-                ${escapeHtml(
-                    subtitle || "No providers found."
-                )}
-
+        grid.innerHTML = `
+            <div class="col-12">
+                <div class="oc-loading-state">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    No verified providers found.
+                </div>
             </div>
+        `;
 
-        </div>
-
-    `;
-
-    return;
-}
+        return;
+    }
 
     grid.innerHTML =
-        providers
+        verifiedProviders
             .slice(0, 8)
-            .map(
-                createProviderCard
-            )
+            .map(createProviderCard)
             .join("");
 
     refreshAOS();
-
 }
 
 
@@ -3043,6 +3037,34 @@ if (serviceId) {
             : Array.isArray(data)
                 ? data
                 : [];
+
+                const verifiedProviders = providers.filter(
+    provider => provider.is_verified === true
+);
+
+if (verifiedProviders.length === 0) {
+    container.innerHTML = `
+        <div class="alert alert-info mb-0">
+            No verified providers found within ${radius} km.
+            Try increasing the search radius.
+        </div>
+    `;
+    return;
+}
+
+container.innerHTML = `
+    <p class="text-muted small mb-3">
+        ${verifiedProviders.length} verified provider(s) found within ${radius} km,
+        nearest first.
+    </p>
+
+    <div class="row g-3">
+        ${verifiedProviders.map(provider =>
+            createProviderCard(provider, requestLocation)
+        ).join("")}
+    </div>
+`;
+
 
         console.log("Providers near selected request:", providers);
        console.table(
@@ -3179,7 +3201,7 @@ const serviceId =
         );
 
     const verified =
-        provider.verified === true;
+    provider.is_verified === true;
 
     const image =
         provider.profile_image ||

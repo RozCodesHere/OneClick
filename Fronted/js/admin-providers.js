@@ -698,7 +698,9 @@ async function loadProviderKYC(provider) {
             selectedProvider.id !== provider.id
         ) return;
 
-        const submissions = data.results || [];
+        const submissions = Array.isArray(data)
+    ? data
+    : (data.results || []);
 
         const kyc = submissions.find(
             item => Number(item.provider_id) === Number(provider.id)
