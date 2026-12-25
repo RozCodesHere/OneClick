@@ -77,6 +77,7 @@ class ServiceRequest(models.Model):
     STATUS_ACCEPTED = "accepted"
     STATUS_CANCELLED = "cancelled"
     STATUS_COMPLETED = "completed"
+    STATUS_EXPIRED = "expired"
 
     STATUS_CHOICES = [
         (STATUS_PENDING, "Pending"),
@@ -84,6 +85,7 @@ class ServiceRequest(models.Model):
         (STATUS_ACCEPTED, "Accepted"),
         (STATUS_CANCELLED, "Cancelled"),
         (STATUS_COMPLETED, "Completed"),
+        (STATUS_EXPIRED, "Expired"),
     ]
 
     customer = models.ForeignKey(
@@ -156,14 +158,16 @@ class Quotation(models.Model):
     STATUS_REJECTED = "rejected"
     STATUS_COUNTERED = "countered"
     STATUS_FINAL = "final"
+    STATUS_EXPIRED = "expired"
 
     STATUS_CHOICES = [
-        (STATUS_PENDING, "Pending"),
-        (STATUS_ACCEPTED, "Accepted"),
-        (STATUS_REJECTED, "Rejected"),
-        (STATUS_COUNTERED, "Countered"),
-        (STATUS_FINAL, "Final"),
-    ]
+    (STATUS_PENDING, "Pending"),
+    (STATUS_ACCEPTED, "Accepted"),
+    (STATUS_REJECTED, "Rejected"),
+    (STATUS_COUNTERED, "Countered"),
+    (STATUS_FINAL, "Final"),
+    (STATUS_EXPIRED, "Expired"),
+]
 
     request = models.ForeignKey(
         ServiceRequest,

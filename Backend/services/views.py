@@ -1,4 +1,10 @@
+from datetime import datetime, timedelta
+
 from django.db.models import Q
+from django.utils import timezone
+
+from notifications.models import Notification
+from notifications.services import create_notification
 from providers.models import ProviderProfile, ProviderKYC
 
 from rest_framework import generics, serializers, status
@@ -23,6 +29,109 @@ from .serializers import (
     ProviderServiceSerializer,
     MessageSerializer,
 )
+
+
+
+
+def expire_overdue_service_requests():
+    """
+    Expire overdue service requests and their unanswered quotations.
+
+    Deadline:
+    - Preferred date + preferred time, when both are provided.
+    - Otherwise, 24 hours after request creation.
+    """
+
+    current_datetime = timezone.now()
+
+    active_request_statuses = [
+        ServiceRequest.STATUS_PENDING,
+        ServiceRequest.STATUS_QUOTED,
+    ]
+
+    expirable_quotation_statuses = [
+        Quotation.STATUS_PENDING,
+        Quotation.STATUS_COUNTERED,
+        Quotation.STATUS_FINAL,
+    ]
+
+    overdue_requests = ServiceRequest.objects.filter(
+        status__in=active_request_statuses
+    ).select_related(
+        "customer",
+        "service",
+    ).prefetch_related(
+        "quotations__provider__user"
+    )
+
+    expired_count = 0
+
+    for service_request in overdue_requests:
+
+        if (
+            service_request.preferred_date
+            and service_request.preferred_time
+        ):
+            deadline = timezone.make_aware(
+                datetime.combine(
+                    service_request.preferred_date,
+                    service_request.preferred_time,
+                ),
+                timezone.get_current_timezone(),
+            )
+        else:
+            deadline = (
+                service_request.created_at
+                + timedelta(hours=24)
+            )
+
+        if current_datetime < deadline:
+            continue
+
+        service_request.status = ServiceRequest.STATUS_EXPIRED
+        service_request.save(update_fields=["status"])
+
+        # Notify the customer.
+        create_notification(
+            recipient=service_request.customer,
+            title="Service Request Expired",
+            message=(
+                f"Your service request #{service_request.id} "
+                "has expired because its deadline has passed."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=(
+                f"service-request:{service_request.id}:expired:customer"
+            ),
+        )
+
+        # Expire only unanswered quotations.
+        quotations = service_request.quotations.filter(
+            status__in=expirable_quotation_statuses
+        ).select_related(
+            "provider__user"
+        )
+
+        for quotation in quotations:
+
+            quotation.status = Quotation.STATUS_EXPIRED
+            quotation.save(update_fields=["status"])
+
+            create_notification(
+                recipient=quotation.provider.user,
+                title="Quotation Expired",
+                message=(
+                    f"Your quotation #{quotation.id} for service "
+                    f"request #{service_request.id} has expired."
+                ),
+                notification_type=Notification.QUOTATION,
+                event_key=f"quotation:{quotation.id}:expired:provider",
+            )
+
+            expired_count += 1
+
+    return expired_count
+
 
 
 # =========================================================
@@ -182,12 +291,11 @@ class ServiceRequestListCreateView(
 ):
 
     serializer_class = ServiceRequestSerializer
-
-    permission_classes = [
-        IsAuthenticated
-    ]
+    permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+
+        expire_overdue_service_requests()
 
         return ServiceRequest.objects.filter(
             customer=self.request.user
@@ -243,7 +351,9 @@ class ServiceRequestCancelView(generics.UpdateAPIView):
 
     def patch(self, request, *args, **kwargs):
         service_request = self.get_object()
-
+         # Check whether the request has expired.
+        expire_overdue_service_requests()
+        service_request.refresh_from_db()
         if service_request.status not in [
             ServiceRequest.STATUS_PENDING,
             ServiceRequest.STATUS_QUOTED,
@@ -399,6 +509,8 @@ class ProviderServiceRequestListView(
 
     def get_queryset(self):
 
+        expire_overdue_service_requests()
+
         user = self.request.user
 
         # Only providers can see provider requests
@@ -419,24 +531,24 @@ class ProviderServiceRequestListView(
 
         # Provider must be verified
         if provider.verification_status != provider.APPROVED:
-           return ServiceRequest.objects.none()
+
+            return ServiceRequest.objects.none()
 
         # Provider must be available
         if not provider.available:
 
             return ServiceRequest.objects.none()
 
-        # Provider sees requests matching
-        # their service category
+        # Provider sees requests matching their service category
         return ServiceRequest.objects.filter(
-    service__provider_services__provider=provider,
-    service__provider_services__is_active=True,
-    service__provider_services__service__is_active=True,
-    status__in=[
-        ServiceRequest.STATUS_PENDING,
-        ServiceRequest.STATUS_QUOTED,
-    ],
-).distinct()
+            service__provider_services__provider=provider,
+            service__provider_services__is_active=True,
+            service__provider_services__service__is_active=True,
+            status__in=[
+                ServiceRequest.STATUS_PENDING,
+                ServiceRequest.STATUS_QUOTED,
+            ],
+        ).distinct()
 
 
 # =========================================================
@@ -454,7 +566,7 @@ class QuotationListCreateView(
     ]
 
     def get_queryset(self):
-
+        expire_overdue_service_requests()
         user = self.request.user
 
         # -------------------------------------------------
@@ -495,6 +607,7 @@ class QuotationListCreateView(
 
     def perform_create(self, serializer):
 
+        expire_overdue_service_requests()
         user = self.request.user
 
         # -------------------------------------------------
@@ -562,7 +675,7 @@ class QuotationListCreateView(
         service_request = (
             serializer.validated_data["request"]
         )
-
+        service_request.refresh_from_db()
         # -------------------------------------------------
         # REQUEST MUST BE AVAILABLE
         # -------------------------------------------------
@@ -627,12 +740,14 @@ class QuotationListCreateView(
 # ACCEPT QUOTATION
 # =========================================================
 
+
 class QuotationAcceptView(generics.UpdateAPIView):
 
     serializer_class = QuotationSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+
         user = self.request.user
 
         if user.role != "customer":
@@ -643,7 +758,18 @@ class QuotationAcceptView(generics.UpdateAPIView):
         )
 
     def update(self, request, *args, **kwargs):
+
         quotation = self.get_object()
+
+        # Check expiry before accepting.
+        expire_overdue_service_requests()
+        quotation.refresh_from_db()
+
+        if quotation.status == Quotation.STATUS_EXPIRED:
+            return Response(
+                {"detail": "This quotation has expired and cannot be accepted."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         if quotation.status == Quotation.STATUS_REJECTED:
             return Response(
@@ -659,8 +785,8 @@ class QuotationAcceptView(generics.UpdateAPIView):
 
         if quotation.status not in [
             Quotation.STATUS_PENDING,
-           Quotation.STATUS_COUNTERED,
-         Quotation.STATUS_FINAL,
+            Quotation.STATUS_COUNTERED,
+            Quotation.STATUS_FINAL,
         ]:
             return Response(
                 {"detail": "Only pending or final quotations can be accepted."},
@@ -669,7 +795,7 @@ class QuotationAcceptView(generics.UpdateAPIView):
 
         service_request = quotation.request
 
-        # Provider must remain fully verified when quotation is accepted.
+        # Provider must remain verified.
         provider = quotation.provider
 
         if provider.verification_status != ProviderProfile.APPROVED:
@@ -678,6 +804,7 @@ class QuotationAcceptView(generics.UpdateAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Provider KYC must be approved.
         kyc_approved = ProviderKYC.objects.filter(
             provider=provider,
             status=ProviderKYC.APPROVED,
@@ -688,21 +815,19 @@ class QuotationAcceptView(generics.UpdateAPIView):
                 {"detail": "This provider's identity verification is not approved."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        
-        # Accept the customer's counter-price when available.
+
+        # Accept customer's counter-price when available.
         if (
             quotation.status == Quotation.STATUS_COUNTERED
             and quotation.counter_price is not None
         ):
-          quotation.price = quotation.counter_price
- 
+            quotation.price = quotation.counter_price
+
         quotation.status = Quotation.STATUS_ACCEPTED
 
         quotation.save(
-             update_fields=["price", "status"]
-         )
-
-
+            update_fields=["price", "status"]
+        )
 
         # Reject competing quotations.
         Quotation.objects.filter(
@@ -713,11 +838,10 @@ class QuotationAcceptView(generics.UpdateAPIView):
             status=Quotation.STATUS_REJECTED
         )
 
-        # Update the service request status.
+        # Update service request status.
         service_request.status = ServiceRequest.STATUS_ACCEPTED
         service_request.save(update_fields=["status"])
 
-        # Return quotation details to the frontend.
         serializer = self.get_serializer(quotation)
 
         return Response(
@@ -726,35 +850,11 @@ class QuotationAcceptView(generics.UpdateAPIView):
         )
 
 
-        # -------------------------------------------------
-        # REJECT QUOTATION
-        # -------------------------------------------------
-
-        quotation.status = (
-            Quotation.STATUS_REJECTED
-        )
-
-        quotation.save(
-            update_fields=["status"]
-        )
-
-        # -------------------------------------------------
-        # RETURN UPDATED QUOTATION
-        # -------------------------------------------------
-
-        serializer = self.get_serializer(
-            quotation
-        )
-
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
-        )
-
 
 # =========================================================
 # PROVIDER ACCEPT CUSTOMER COUNTER-OFFER
 # =========================================================
+
 
 class ProviderQuotationAcceptView(generics.UpdateAPIView):
 
@@ -762,6 +862,7 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+
         user = self.request.user
 
         if user.role != "provider":
@@ -772,7 +873,18 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
         )
 
     def update(self, request, *args, **kwargs):
+
         quotation = self.get_object()
+
+        # Check expiry before accepting.
+        expire_overdue_service_requests()
+        quotation.refresh_from_db()
+
+        if quotation.status == Quotation.STATUS_EXPIRED:
+            return Response(
+                {"detail": "This quotation has expired and cannot be accepted."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         if quotation.status != Quotation.STATUS_COUNTERED:
             return Response(
@@ -797,6 +909,7 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Check provider KYC.
         kyc_approved = ProviderKYC.objects.filter(
             provider=provider,
             status=ProviderKYC.APPROVED,
@@ -808,11 +921,13 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        
         # Accept the customer's counter-price.
         quotation.price = quotation.counter_price
         quotation.status = Quotation.STATUS_ACCEPTED
-        quotation.save(update_fields=["price", "status"])
+
+        quotation.save(
+            update_fields=["price", "status"]
+        )
 
         # Reject competing quotations.
         Quotation.objects.filter(
@@ -829,7 +944,10 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
 
         serializer = self.get_serializer(quotation)
 
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
 
 
 
@@ -837,12 +955,14 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
 # REJECT QUOTATION
 # =========================================================
 
+
 class QuotationRejectView(generics.UpdateAPIView):
 
     serializer_class = QuotationSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+
         user = self.request.user
 
         if user.role != "customer":
@@ -853,7 +973,18 @@ class QuotationRejectView(generics.UpdateAPIView):
         )
 
     def update(self, request, *args, **kwargs):
+
         quotation = self.get_object()
+
+        # Check expiry before rejection.
+        expire_overdue_service_requests()
+        quotation.refresh_from_db()
+
+        if quotation.status == Quotation.STATUS_EXPIRED:
+            return Response(
+                {"detail": "This quotation has expired and cannot be rejected."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         if quotation.status == Quotation.STATUS_ACCEPTED:
             return Response(
@@ -876,6 +1007,7 @@ class QuotationRejectView(generics.UpdateAPIView):
             serializer.data,
             status=status.HTTP_200_OK
         )
+
 
 
 # =========================================================
@@ -913,6 +1045,14 @@ class QuotationCounterOfferView(
     ):
 
         quotation = self.get_object()
+        expire_overdue_service_requests()
+        quotation.refresh_from_db()
+
+        if quotation.status == Quotation.STATUS_EXPIRED:
+            return Response(
+                {"detail": "This quotation has expired. You cannot make a counter-offer."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         # -------------------------------------------------
         # ONLY PENDING QUOTATIONS
@@ -1089,6 +1229,14 @@ class QuotationFinalOfferView(
     ):
 
         quotation = self.get_object()
+        expire_overdue_service_requests()
+        quotation.refresh_from_db()
+
+        if quotation.status == Quotation.STATUS_EXPIRED:
+            return Response(
+                {"detail": "This quotation has expired. You cannot send a final offer."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         # -------------------------------------------------
         # ONLY COUNTERED QUOTATIONS

@@ -43,3 +43,7 @@ Backend/.vscode/
 # Keys and certificates
 *.pem
 *.key
+
+# Database backups
+database_backups/
+*.dump

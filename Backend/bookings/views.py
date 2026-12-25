@@ -19,6 +19,7 @@ from notifications.services import create_notification
 def expire_overdue_bookings():
 
     current_datetime = timezone.now()
+    expired_count = 0
 
     overdue_bookings = Booking.objects.filter(
         status__in=[
@@ -73,6 +74,11 @@ def expire_overdue_bookings():
                 event_key=f"booking:{booking.id}:expired:provider",
                 related_booking=booking,
             )
+
+            expired_count += 1
+
+    return expired_count
+
 
 class BookingListCreateView(APIView):
 

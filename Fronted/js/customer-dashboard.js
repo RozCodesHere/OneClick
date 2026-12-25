@@ -4615,6 +4615,25 @@ function createCustomerQuotationCard(
 
     }
 
+else if (status === "expired") {
+
+    actionButtons = `
+
+        <div class="mt-3">
+
+            <div class="alert alert-danger mb-0">
+
+                <i class="fa-solid fa-hourglass-end me-1"></i>
+
+                This quotation has expired. You can no longer accept or negotiate it.
+
+            </div>
+
+        </div>
+
+    `;
+
+}
 
     else if (status === "countered") {
 
@@ -5173,6 +5192,23 @@ function getQuotationStatusInfo(
         };
 
     }
+
+    if (normalized === "expired") {
+
+    return {
+
+        className:
+            "oc-badge-danger",
+
+        text:
+            "Expired",
+
+        icon:
+            "fa-solid fa-hourglass-end"
+
+    };
+
+}
 
     if (normalized === "countered") {
 
