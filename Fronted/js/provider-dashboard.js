@@ -414,6 +414,28 @@ console.log("FULL PROVIDER DATA:", provider);
             );
         }
 
+        // Load latest account profile picture
+const userResponse = await fetch(
+    `${API_BASE}/users/me/`,
+    {
+        method: "GET",
+        headers: {
+            "Authorization": `Bearer ${token}`
+        }
+    }
+);
+
+if (userResponse.ok) {
+    const userData = await userResponse.json();
+
+    provider.account_profile_picture =
+        userData.profile_picture || null;
+
+    console.log(
+        "ACCOUNT PROFILE PICTURE:",
+        provider.account_profile_picture
+    );
+}
 
         window.oneClickProvider =
             provider;
@@ -1705,13 +1727,17 @@ function renderProviderDashboard(provider) {
         );
 
 
-    if (
-        profileImage &&
-        provider.profile_image
-    ) {
+    const dashboardProfilePicture =
+    provider.account_profile_picture ||
+    provider.profile_image;
 
-        profileImage.src =
-            provider.profile_image;
+if (
+    profileImage &&
+    dashboardProfilePicture
+) {
+
+    profileImage.src =
+        dashboardProfilePicture;
 
         profileImage.alt =
             fullName;
@@ -1814,12 +1840,12 @@ function updateProviderProfileUI(provider) {
 
 
             if (
-                image &&
-                provider.profile_image
-            ) {
+    image &&
+    dashboardProfilePicture
+) {
 
-                image.src =
-                    provider.profile_image;
+    image.src =
+        dashboardProfilePicture;
 
                 image.alt =
                     fullName;
@@ -7795,17 +7821,29 @@ async function submitProviderKYC(event) {
         return;
     }
 
-    const files = [front, back, selfie];
+       const files = [front, back, selfie];
 
     for (const file of files) {
 
         if (file.size > 5 * 1024 * 1024) {
-            alert("Each image must be smaller than 5 MB.");
+            alert("Each image must be 5 MB or smaller.");
             return;
         }
 
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-            alert("Please select valid JPG, PNG or WEBP images.");
+        const allowedTypes = ["image/jpeg", "image/png"];
+        const allowedExtensions = [".jpg", ".jpeg", ".png"];
+
+        const extension = file.name
+            .substring(file.name.lastIndexOf("."))
+            .toLowerCase();
+
+        if (
+            !allowedTypes.includes(file.type) ||
+            !allowedExtensions.includes(extension)
+        ) {
+            alert(
+                "Unsupported file format. Please upload a JPEG or PNG image."
+            );
             return;
         }
 

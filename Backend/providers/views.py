@@ -1,3 +1,4 @@
+from PIL import Image
 from math import radians, sin, cos, asin, sqrt
 import mimetypes
 
@@ -120,11 +121,11 @@ class ProviderOnboardingView(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def create(self, request, *args, **kwargs):
-        if request.user.role != "customer":
-            return Response(
-                {"error": "Only customers can become providers."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        if request.user.role not in ["customer", "provider"]:
+         return Response(
+        {"error": "Only customers and incomplete providers can complete provider onboarding."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
         serializer = self.get_serializer(
             data=request.data,
@@ -733,11 +734,11 @@ class SavedProviderListCreateView(APIView):
 
     # Get saved providers
     def get(self, request):
-        if request.user.role != "customer":
-            return Response(
-                {"error": "Only customers can access saved providers."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        if request.user.role not in ("customer", "provider"):
+         return Response(
+        {"error": "Only customers or providers can submit an application."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
         saved_providers = (
             SavedProvider.objects
@@ -926,9 +927,22 @@ class ProviderKYCUploadView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Validate ALL documents before creating or changing a record.
+                        # Validate ALL documents before creating or changing a record.
         for field in self.REQUIRED_DOCUMENTS:
             uploaded_file = request.FILES[field]
+
+            allowed_types = ["image/jpeg", "image/png"]
+
+            if uploaded_file.content_type not in allowed_types:
+                return Response(
+                    {
+                        "error": (
+                            f"{field}: Unsupported file format. "
+                            "Please upload a JPEG or PNG image."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             if uploaded_file.size > 5 * 1024 * 1024:
                 return Response(
@@ -937,11 +951,25 @@ class ProviderKYCUploadView(APIView):
                 )
 
             try:
+                image = Image.open(uploaded_file)
+
+                if image.format not in ["JPEG", "PNG"]:
+                    raise ValueError("Unsupported image format.")
+
+                image.verify()
+                uploaded_file.seek(0)
+
                 get_image_dimensions(uploaded_file)
                 uploaded_file.seek(0)
+
             except Exception:
                 return Response(
-                    {"error": f"{field} must be a valid image."},
+                    {
+                        "error": (
+                            f"{field}: Invalid image. "
+                            "Please upload a valid JPEG or PNG image."
+                        )
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -1092,8 +1120,16 @@ class ProviderKYCDocumentView(APIView):
 
         content_type, _ = mimetypes.guess_type(document.name)
 
-        if content_type not in ["image/jpeg", "image/png", "image/gif"]:
-            content_type = "application/octet-stream"
+        if document.name.lower().endswith(".webp"):
+            content_type = "image/webp"
+
+        if content_type not in [
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+]:
+          content_type = "application/octet-stream"
 
         response = FileResponse(
             file_object,
