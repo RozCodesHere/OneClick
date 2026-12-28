@@ -5309,10 +5309,10 @@ async function updateBookingStatus(bookingId, newStatus, button) {
 
       
 
-        // Stop GPS tracking when the job is completed.
-        if (newStatus === "completed") {
-            stopProviderLocationTracking();
-        }
+        // Stop GPS tracking only after service completion.
+if (newStatus === "completed") {
+    stopProviderLocationTracking();
+}
 
         await loadProviderDashboard();
 
@@ -5542,9 +5542,7 @@ if (
             if (navigationScreen) {
                 navigationScreen.style.display = "none";
             }
-
-            stopProviderLocationTracking();
-        }
+  }
 
     });
 }
@@ -7907,4 +7905,65 @@ async function submitProviderKYC(event) {
 
     }
 
+}
+/* =========================================================
+   AUTOMATIC PROVIDER QUOTATION REFRESH
+   ========================================================= */
+
+if (!window.providerQuotationPollingStarted) {
+    window.providerQuotationPollingStarted = true;
+
+    let quotationRefreshInProgress = false;
+
+    window.setInterval(async function () {
+        if (
+            document.hidden ||
+            quotationRefreshInProgress
+        ) {
+            return;
+        }
+
+        quotationRefreshInProgress = true;
+
+        try {
+
+    // Refresh provider quotations.
+    const quotations =
+        await loadProviderQuotations();
+
+    window.oneClickQuotations = quotations;
+
+    renderProviderCounterOffers(quotations);
+
+
+    // Refresh provider notifications.
+    await loadProviderNotificationDropdown();
+    // Refresh new customer service requests.
+const requests = await loadProviderServiceRequests();
+
+window.oneClickServiceRequests = requests;
+
+renderJobRequests(requests);
+
+
+    // Refresh booking statistics and monthly earnings.
+    const bookings =
+        await loadProviderBookings();
+
+    window.oneClickBookings = bookings;
+
+    renderDashboardStatistics(bookings);
+
+    renderMonthlyEarnings(bookings);
+
+} catch (error) {
+            console.error(
+                "Automatic provider quotation refresh failed:",
+                error
+            );
+        } finally {
+            quotationRefreshInProgress = false;
+        }
+
+    }, 5000);
 }

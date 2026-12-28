@@ -7071,3 +7071,38 @@ document.addEventListener(
         loadCustomerNotificationDropdown();
     }
 );
+/* =========================================================
+   AUTOMATIC QUOTATION REFRESH
+   Refresh customer quotations every 5 seconds.
+   ========================================================= */
+
+if (!window.customerQuotationPollingStarted) {
+    window.customerQuotationPollingStarted = true;
+
+    let quotationRefreshInProgress = false;
+
+    window.setInterval(async function () {
+        if (
+            document.hidden ||
+            quotationRefreshInProgress
+        ) {
+            return;
+        }
+
+        quotationRefreshInProgress = true;
+
+        try {
+    await loadCustomerQuotations();
+    await loadCustomerNotificationDropdown();
+
+} catch (error) {
+            console.error(
+                "Automatic customer quotation refresh failed:",
+                error
+            );
+        } finally {
+            quotationRefreshInProgress = false;
+        }
+
+    }, 5000);
+}

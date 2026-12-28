@@ -268,7 +268,7 @@ class AdminServiceCreateView(generics.CreateAPIView):
 
         serializer.save()
 
-        
+
 # =========================================================
 # SERVICE DETAIL
 # =========================================================
@@ -300,12 +300,41 @@ class ServiceRequestListCreateView(
         return ServiceRequest.objects.filter(
             customer=self.request.user
         )
-
     def perform_create(self, serializer):
 
-        serializer.save(
+        # Save the customer's service request.
+        service_request = serializer.save(
             customer=self.request.user
         )
+
+        # Find approved, available providers who offer this service.
+        eligible_providers = ProviderProfile.objects.filter(
+            verification_status=ProviderProfile.APPROVED,
+            available=True,
+            provider_services__service=service_request.service,
+            provider_services__is_active=True,
+            provider_services__service__is_active=True,
+        ).select_related(
+            "user"
+        ).distinct()
+
+        # Notify each eligible provider.
+        for provider in eligible_providers:
+
+            create_notification(
+                recipient=provider.user,
+                title="New Service Request",
+                message=(
+                    f"A new service request for "
+                    f"{service_request.service.name} is available."
+                ),
+                notification_type=Notification.QUOTATION,
+                event_key=(
+                    f"service-request:{service_request.id}:"
+                    f"new:provider:{provider.id}"
+                ),
+            )
+
 
 
 class ServiceRequestDeleteView(generics.RetrieveDestroyAPIView):
@@ -492,7 +521,7 @@ class ProviderServiceDetailView(
                 )
 
         serializer.save()
-        
+
 # =========================================================
 # PROVIDER SERVICE REQUESTS
 # =========================================================
@@ -735,6 +764,20 @@ class QuotationListCreateView(
             update_fields=["status"]
         )
 
+                # Notify customer that a provider sent a quotation.
+        create_notification(
+            recipient=service_request.customer,
+            title="New Quotation Received",
+            message=(
+                f"A provider has sent a quotation for your "
+                f"service request #{service_request.id}."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=f"quotation:{quotation.id}:sent:customer",
+        )
+
+
+
 
 # =========================================================
 # ACCEPT QUOTATION
@@ -841,6 +884,18 @@ class QuotationAcceptView(generics.UpdateAPIView):
         # Update service request status.
         service_request.status = ServiceRequest.STATUS_ACCEPTED
         service_request.save(update_fields=["status"])
+                # Notify provider that customer accepted the quotation.
+        create_notification(
+            recipient=quotation.provider.user,
+            title="Quotation Accepted",
+            message=(
+                f"The customer accepted your quotation "
+                f"#{quotation.id} for service request "
+                f"#{service_request.id}."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=f"quotation:{quotation.id}:accepted:provider",
+        )
 
         serializer = self.get_serializer(quotation)
 
@@ -941,6 +996,17 @@ class ProviderQuotationAcceptView(generics.UpdateAPIView):
         # Update the service request.
         service_request.status = ServiceRequest.STATUS_ACCEPTED
         service_request.save(update_fields=["status"])
+                # Notify customer that provider accepted the counter-offer.
+        create_notification(
+            recipient=service_request.customer,
+            title="Counter-Offer Accepted",
+            message=(
+                f"The provider accepted your counter-offer "
+                f"for service request #{service_request.id}."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=f"quotation:{quotation.id}:counter-accepted:customer",
+        )
 
         serializer = self.get_serializer(quotation)
 
@@ -1000,6 +1066,18 @@ class QuotationRejectView(generics.UpdateAPIView):
 
         quotation.status = Quotation.STATUS_REJECTED
         quotation.save(update_fields=["status"])
+                # Notify provider that customer rejected the quotation.
+        create_notification(
+            recipient=quotation.provider.user,
+            title="Quotation Rejected",
+            message=(
+                f"The customer rejected your quotation "
+                f"#{quotation.id} for service request "
+                f"#{quotation.request_id}."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=f"quotation:{quotation.id}:rejected:provider",
+        )
 
         serializer = self.get_serializer(quotation)
 
@@ -1170,6 +1248,19 @@ class QuotationCounterOfferView(
             ]
         )
 
+                # Notify provider about customer's counter-offer.
+        create_notification(
+            recipient=quotation.provider.user,
+            title="Customer Counter-Offer",
+            message=(
+                f"The customer made a counter-offer for "
+                f"quotation #{quotation.id}. "
+                f"Counter price: Rs. {quotation.counter_price}."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=f"quotation:{quotation.id}:countered:provider",
+        )
+
         # -------------------------------------------------
         # RETURN UPDATED QUOTATION
         # -------------------------------------------------
@@ -1314,7 +1405,7 @@ class QuotationFinalOfferView(
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-     
+
 
         # -------------------------------------------------
         # SAVE FINAL OFFER
@@ -1338,6 +1429,19 @@ class QuotationFinalOfferView(
                 "final_message",
                 "status",
             ]
+        )
+
+                # Notify customer that provider sent a final offer.
+        create_notification(
+            recipient=quotation.request.customer,
+            title="Provider Sent Final Offer",
+            message=(
+                f"The provider sent a final offer of "
+                f"Rs. {quotation.price} for service request "
+                f"#{quotation.request_id}."
+            ),
+            notification_type=Notification.QUOTATION,
+            event_key=f"quotation:{quotation.id}:final:customer",
         )
 
 

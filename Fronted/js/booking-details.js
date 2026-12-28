@@ -514,25 +514,27 @@ setupBottomActionButtons();
    AUTOMATIC BOOKING COMPLETION CHECK
    ========================================================= */
 
+
 function startBookingCompletionPolling(bookingId) {
 
     if (bookingCompletionPolling) {
         clearInterval(bookingCompletionPolling);
+        bookingCompletionPolling = null;
     }
 
-    if (previousBookingStatus === "completed") {
-        return;
-    }
+    // Remember the current payment status.
+    let previousPaymentStatus = String(
+        (window.currentBooking || {}).payment_status || ""
+    ).toLowerCase();
 
     bookingCompletionPolling = setInterval(
         async function() {
 
-            if (completionCheckInProgress) {
+            if (completionCheckInProgress || document.hidden) {
                 return;
             }
 
-            const token =
-                localStorage.getItem("access_token");
+            const token = localStorage.getItem("access_token");
 
             if (!token) {
                 return;
@@ -557,25 +559,41 @@ function startBookingCompletionPolling(bookingId) {
                 }
 
                 const booking = await response.json();
+                window.currentBooking = booking;
 
+                const currentPaymentStatus = String(
+                    booking.payment_status || ""
+                ).toLowerCase();
+
+                const statusChanged =
+                    booking.status !== previousBookingStatus;
+
+                const paymentChanged =
+                    currentPaymentStatus !== previousPaymentStatus;
+
+                // Keep the latest booking available to invoice buttons.
+                window.currentBooking = booking;
+
+                // Refresh the page when booking or payment status changes.
+                if (statusChanged || paymentChanged) {
+
+                    renderBooking(booking);
+
+                    console.log(
+                        "Booking/payment updated:",
+                        booking.status,
+                        currentPaymentStatus
+                    );
+                }
+
+                // Detect completion only once.
                 if (
                     booking.status === "completed" &&
                     previousBookingStatus !== "completed"
                 ) {
 
-                    previousBookingStatus = "completed";
+                    console.log("Booking completed!");
 
-                    clearInterval(bookingCompletionPolling);
-                    bookingCompletionPolling = null;
-
-                    console.log(
-                        "Booking completed! Opening invoice."
-                    );
-
-                    // Refresh invoice, status and timeline.
-                    renderBooking(booking);
-
-                    // Scroll customer to the invoice.
                     setTimeout(function() {
 
                         const invoice =
@@ -591,10 +609,13 @@ function startBookingCompletionPolling(bookingId) {
                     }, 400);
                 }
 
+                previousBookingStatus = booking.status;
+                previousPaymentStatus = currentPaymentStatus;
+
             } catch (error) {
 
                 console.error(
-                    "COMPLETION CHECK ERROR:",
+                    "BOOKING/PAYMENT REFRESH ERROR:",
                     error
                 );
 
@@ -608,6 +629,7 @@ function startBookingCompletionPolling(bookingId) {
         4000
     );
 }
+
 
 /* =========================================================
    BOTTOM ACTION BUTTONS
@@ -730,6 +752,7 @@ async function loadBooking(bookingId) {
 
         const booking =
             await response.json();
+            window.currentBooking = booking;
 
         console.log(
             "REAL BOOKING:",
@@ -1031,9 +1054,22 @@ if (serviceCard) {
         }
     );
 
-    renderInvoice(
-        booking
-    );
+   renderInvoice(booking);
+
+// SHOW DOWNLOAD INVOICE ONLY AFTER SUCCESSFUL PAYMENT
+const downloadInvoiceButton = document.getElementById(
+    "downloadInvoiceBtn"
+);
+
+if (downloadInvoiceButton) {
+    const isPaid =
+        String(booking.payment_status || "").toLowerCase() === "paid";
+
+    downloadInvoiceButton.style.display =
+        isPaid ? "inline-block" : "none";
+
+    downloadInvoiceButton.disabled = !isPaid;
+}
 
     // PROCEED TO PAYMENT BUTTON
 const paymentButton = document.getElementById(
@@ -2660,6 +2696,14 @@ function setupInvoiceButtons() {
     // DOWNLOAD A CLEAN, ONE-PAGE PDF
     if (downloadButton) {
         downloadButton.addEventListener("click", async function () {
+            const booking = window.currentBooking || {};
+
+if (
+    String(booking.payment_status || "").toLowerCase() !== "paid"
+) {
+    alert("Invoice download is available only after successful payment.");
+    return;
+}
             const invoice =
                 document.querySelector("#invoiceSection");
 

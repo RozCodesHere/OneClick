@@ -1591,3 +1591,35 @@ document.addEventListener("DOMContentLoaded", function () {
         submitButton.addEventListener("click", submitProviderFinalOffer);
     }
 });
+/* =========================================================
+   AUTOMATIC COUNTER-OFFER REFRESH
+   ========================================================= */
+
+if (!window.providerCounterOfferPollingStarted) {
+    window.providerCounterOfferPollingStarted = true;
+
+    let counterOfferRefreshInProgress = false;
+
+    window.setInterval(async function () {
+        if (
+            document.hidden ||
+            counterOfferRefreshInProgress
+        ) {
+            return;
+        }
+
+        counterOfferRefreshInProgress = true;
+
+        try {
+            await loadProviderCounterOffers();
+        } catch (error) {
+            console.error(
+                "Automatic counter-offer refresh failed:",
+                error
+            );
+        } finally {
+            counterOfferRefreshInProgress = false;
+        }
+
+    }, 5000);
+}
