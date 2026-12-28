@@ -214,7 +214,7 @@ class VerifyEmailOTPView(APIView):
         user.is_active = True
         user.save(update_fields=["email_verified", "is_active"])
 
-        
+
         otp_record.delete()
 
         # Notify all active administrators.
@@ -335,7 +335,7 @@ class ReactivateAccountRequestView(APIView):
 ).first()
         print("REACTIVATION USER FOUND:", bool(user))
         print("EMAIL VERIFIED:", user.email_verified if user else "No user")
-        
+
         if user:
             otp = str(secrets.randbelow(900000) + 100000)
 
@@ -474,9 +474,11 @@ class LoginView(APIView):
         return Response(
             {
                 "message": "Login successful.",
-                "user": {
+                                "user": {
                     "id": user.id,
                     "email": user.email,
+                    "first_name": user.first_name,
+                    "last_name": user.last_name,
                     "role": user.role,
                 },
                 "tokens": {
@@ -491,6 +493,7 @@ class LoginView(APIView):
 # ============================================================
 # GOOGLE LOGIN
 # ============================================================
+
 
 class GoogleLoginView(APIView):
 
@@ -514,11 +517,23 @@ class GoogleLoginView(APIView):
             )
 
     def _post_google_login(self, request):
+
         credential = request.data.get("credential")
 
         if not credential:
             return Response(
                 {"error": "Google credential is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        requested_role = request.data.get(
+            "requested_role",
+            User.CUSTOMER
+        )
+
+        if requested_role not in [User.CUSTOMER, User.PROVIDER]:
+            return Response(
+                {"error": "Please select Customer or Service Provider."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -536,6 +551,7 @@ class GoogleLoginView(APIView):
                 google_requests.Request(),
                 client_id,
             )
+
         except ValueError:
             return Response(
                 {"error": "Invalid or expired Google credential."},
@@ -545,14 +561,12 @@ class GoogleLoginView(APIView):
         email = google_user.get("email", "").strip().lower()
         email_verified = google_user.get("email_verified", False)
 
-        # Require a verified email from Google.
         if not email or not email_verified:
             return Response(
                 {"error": "Google must verify your email address."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        # Allow Gmail or Google Workspace accounts.
         is_gmail = email.endswith("@gmail.com")
         hosted_domain = google_user.get("hd")
 
@@ -567,30 +581,26 @@ class GoogleLoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-       
-        # Check whether this Google email already has an account.
         is_new_user = False
 
         try:
             user = User.objects.get(email__iexact=email)
 
         except User.DoesNotExist:
+
             is_new_user = True
 
             full_name = google_user.get("name", "").strip()
             name_parts = full_name.split(maxsplit=1)
 
-            # New Google accounts start as customers.
-            # Provider onboarding can update the role afterward.
             user = User.objects.create_user(
                 email=email,
                 password=None,
                 first_name=name_parts[0] if name_parts else "",
                 last_name=name_parts[1] if len(name_parts) > 1 else "",
-                role=User.CUSTOMER,
+                role=requested_role,
             )
 
-            # Notify all active administrators about the new Google account.
             admin_users = User.objects.filter(
                 role=User.ADMIN,
                 is_active=True
@@ -612,13 +622,18 @@ class GoogleLoginView(APIView):
                     send_email=True,
                 )
 
- 
-
         if not user.is_active:
             return Response(
                 {"error": "This account is inactive."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+
+        needs_provider_setup = (
+            requested_role == User.PROVIDER
+            and user.role in [User.CUSTOMER, User.PROVIDER]
+            and not
+ProviderProfile.objects.filter(user=user).exists()
+       )
 
         refresh = RefreshToken.for_user(user)
 
@@ -626,11 +641,14 @@ class GoogleLoginView(APIView):
             {
                 "message": "Google login successful.",
                 "user": {
-                    "id": user.id,
-                    "email": user.email,
-                    "role": user.role,
-                },
+    "id": user.id,
+    "email": user.email,
+    "first_name": user.first_name,
+    "last_name": user.last_name,
+    "role": user.role,
+},
                 "is_new_user": is_new_user,
+                "needs_provider_setup": needs_provider_setup,
                 "tokens": {
                     "refresh": str(refresh),
                     "access": str(refresh.access_token),
@@ -638,6 +656,7 @@ class GoogleLoginView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
 
 
 # ============================================================
@@ -689,8 +708,15 @@ class MeView(APIView):
         )
         # Check whether the name is being changed.
         name_is_being_changed = (
-            first_name is not None
-            or last_name is not None
+            (
+                first_name is not None
+                and first_name.strip() != user.first_name
+            )
+            or
+            (
+                last_name is not None
+                and last_name.strip() != user.last_name
+            )
         )
 
         # Enforce the 24-hour name change restriction.
@@ -761,7 +787,7 @@ class MeView(APIView):
                 {"error": "Invalid payment method."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        
+
         # Update supplied fields.
         if first_name is not None:
             user.first_name = first_name.strip()
@@ -785,9 +811,9 @@ class MeView(APIView):
 
         if city is not None:
             user.city = city.strip()
-            
-            if phone is not None:
-             user.phone = phone.strip()
+
+        if phone is not None:
+            user.phone = phone.strip()
 
         if notification_preferences is not None:
             user.notification_preferences = notification_preferences
@@ -830,9 +856,9 @@ class MeView(APIView):
         if city is not None:
             update_fields.append("city")
 
-            if phone is not None:
-              update_fields.append("phone")
-            
+        if phone is not None:
+            update_fields.append("phone")
+
         if name_is_being_changed:
             update_fields.append("name_changed_at")
         if notification_preferences is not None:
@@ -1075,7 +1101,7 @@ class AdminProviderVerificationView(APIView):
                     ),
                     send_email=True,
                 )
-        
+
         return Response(
             {
                 "message": "Provider verification status updated successfully.",

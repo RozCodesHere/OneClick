@@ -34,7 +34,7 @@ document.addEventListener("DOMContentLoaded", function () {
 setupProfileForm();
 setupProfilePicture();
 setupLogout();
-    
+
 });
 
 /* =========================================================
@@ -454,14 +454,34 @@ const city = document.getElementById("city").value.trim();
                 {
                     method: "PATCH",
 
-                    body: JSON.stringify({
-    first_name: firstName,
-    last_name: lastName,
-    phone: phone,
-    country: country,
-    province: province,
-    district: district,
-    city: city
+                body: JSON.stringify({
+    ...(firstName !== window.currentUser.first_name && {
+        first_name: firstName
+    }),
+
+    ...(lastName !== window.currentUser.last_name && {
+        last_name: lastName
+    }),
+
+    ...(phone !== (window.currentUser.phone || "") && {
+        phone: phone
+    }),
+
+    ...(country !== (window.currentUser.country || "") && {
+        country: country
+    }),
+
+    ...(province !== (window.currentUser.province || "") && {
+        province: province
+    }),
+
+    ...(district !== (window.currentUser.district || "") && {
+        district: district
+    }),
+
+    ...(city !== (window.currentUser.city || "") && {
+        city: city
+    })
 })
                 }
             );
@@ -474,11 +494,7 @@ const city = document.getElementById("city").value.trim();
             await response.json()
                 .catch(() => ({}));
 
-        console.log(
-            "Update response:",
-            response.status,
-            data
-        );
+
 
         /* -------------------------------------------------
            SUCCESS
@@ -505,41 +521,29 @@ const city = document.getElementById("city").value.trim();
                 data
             );
 
-            console.log(
-    "BACKEND ERROR DETAILS:",
-    JSON.stringify(data, null, 2)
-);
 
-            let message =
-                "Unable to update profile.";
 
-            if (data.detail) {
-                message =
-                    data.detail;
-            } else if (
-                data.first_name
-            ) {
-                message =
-                    Array.isArray(
-                        data.first_name
-                    )
-                        ? data.first_name[0]
-                        : data.first_name;
-            } else if (
-                data.last_name
-            ) {
-                message =
-                    Array.isArray(
-                        data.last_name
-                    )
-                        ? data.last_name[0]
-                        : data.last_name;
+
+            let message = "Unable to update profile.";
+
+            if (data.error) {
+                message = data.error;
+            } else if (data.detail) {
+                message = data.detail;
+            } else if (data.first_name) {
+                message = Array.isArray(data.first_name)
+                    ? data.first_name[0]
+                    : data.first_name;
+            } else if (data.last_name) {
+                message = Array.isArray(data.last_name)
+                    ? data.last_name[0]
+                    : data.last_name;
+            } else if (data.phone) {
+                message = Array.isArray(data.phone)
+                    ? data.phone[0]
+                    : data.phone;
             }
 
-            showAlert(
-                message,
-                "danger"
-            );
         }
     } catch (error) {
         console.error(
@@ -685,12 +689,22 @@ function setupProfilePicture() {
 
             if (!response) return;
 
-            const data = await response.json();
+            const data = await response.json().catch(() => ({}));
 
-            if (!response.ok) {
-                showAlert("Unable to upload photo.", "danger");
-                return;
-            }
+
+
+if (!response.ok) {
+    console.error("PROFILE PICTURE UPLOAD FAILED:", data);
+
+    showAlert(
+        data.error ||
+        data.detail ||
+        "Unable to upload photo.",
+        "danger"
+    );
+
+    return;
+}
 
             window.currentUser = data;
 

@@ -891,10 +891,11 @@ async function loadKYCDocument(providerId, documentType, targetId) {
     const blob = await response.blob();
 
     const allowedTypes = [
-        "image/jpeg",
-        "image/png",
-        "image/gif"
-    ];
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp"
+];
 
     if (!allowedTypes.includes(blob.type)) {
         throw new Error("Unsupported document image format.");

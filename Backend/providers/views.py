@@ -122,10 +122,15 @@ class ProviderOnboardingView(generics.CreateAPIView):
 
     def create(self, request, *args, **kwargs):
         if request.user.role not in ["customer", "provider"]:
-         return Response(
-        {"error": "Only customers and incomplete providers can complete provider onboarding."},
-        status=status.HTTP_403_FORBIDDEN,
-    )
+            return Response(
+                {
+                    "error": (
+                        "Only customers and incomplete providers "
+                        "can complete provider onboarding."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         serializer = self.get_serializer(
             data=request.data,
@@ -137,7 +142,7 @@ class ProviderOnboardingView(generics.CreateAPIView):
         # Notify all active administrators.
         admin_users = User.objects.filter(
             role=User.ADMIN,
-            is_active=True
+            is_active=True,
         )
 
         for admin_user in admin_users:
@@ -150,7 +155,9 @@ class ProviderOnboardingView(generics.CreateAPIView):
                 ),
                 notification_type=Notification.SYSTEM,
                 priority=Notification.MEDIUM,
-                event_key=f"provider:{provider.id}:application:admin:{admin_user.id}",
+                event_key=(
+                    f"provider:{provider.id}:application:admin:{admin_user.id}"
+                ),
                 send_email=True,
             )
 
@@ -1245,7 +1252,7 @@ class AdminProviderKYCReviewView(APIView):
             "reviewed_at",
             "reviewed_by",
         ])
-# Notify provider only when both approvals are complete.
+# Notify provider only when KYC is approved.
         if decision == ProviderKYC.APPROVED:
            from notifications.services import notify_provider_fully_verified
 

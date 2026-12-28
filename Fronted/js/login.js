@@ -33,7 +33,7 @@ document.addEventListener('DOMContentLoaded', function () {
        BACKEND URLS
     ===================================================== */
 
-   
+
 
 var USE_LOCAL_BACKEND = (
     window.location.hostname === '127.0.0.1' ||
@@ -192,37 +192,45 @@ var GOOGLE_API_URL = BACKEND_URL + '/api/users/login/google/';
        SAVE LOGIN DATA AND REDIRECT
     ===================================================== */
 
-    function saveLoginAndRedirect(data) {
-        if (
-            !data ||
-            !data.user ||
-            !data.tokens ||
-            !data.tokens.access ||
-            !data.tokens.refresh
-        ) {
-            showAlert('The server returned an invalid login response.');
-            return;
-        }
 
-        var role = data.user.role;
-
-        var dashboardPages = {
-            customer: 'customer-dashboard.html',
-            provider: 'provider-dashboard.html',
-            admin: 'admin-dashboard.html'
-        };
-
-        if (!dashboardPages[role]) {
-            showAlert('Your account role is invalid.');
-            return;
-        }
-
-        localStorage.setItem('access_token', data.tokens.access);
-        localStorage.setItem('refresh_token', data.tokens.refresh);
-        localStorage.setItem('user', JSON.stringify(data.user));
-
-        window.location.href = dashboardPages[role];
+function saveLoginAndRedirect(data) {
+    if (
+        !data ||
+        !data.user ||
+        !data.tokens ||
+        !data.tokens.access ||
+        !data.tokens.refresh
+    ) {
+        showAlert('The server returned an invalid login response.');
+        return;
     }
+
+    var role = data.user.role;
+
+    var dashboardPages = {
+        customer: 'customer-dashboard.html',
+        provider: 'provider-dashboard.html',
+        admin: 'admin-dashboard.html'
+    };
+
+    if (!dashboardPages[role]) {
+        showAlert('Your account role is invalid.');
+        return;
+    }
+
+    localStorage.setItem('access_token', data.tokens.access);
+    localStorage.setItem('refresh_token', data.tokens.refresh);
+    localStorage.setItem('user', JSON.stringify(data.user));
+
+    // Google users who selected Service Provider must complete onboarding.
+    if (data.needs_provider_setup === true) {
+        window.location.href = 'register.html?role=provider&google=1';
+        return;
+    }
+
+    window.location.href = dashboardPages[role];
+}
+
 
     /* =====================================================
        EMAIL / PASSWORD LOGIN
@@ -326,18 +334,24 @@ var GOOGLE_API_URL = BACKEND_URL + '/api/users/login/google/';
                 googleContainer.style.pointerEvents = 'none';
 
                 try {
-                    var response = await fetch(GOOGLE_API_URL, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        },
-                        
-                        body: JSON.stringify({
-    credential: googleResponse.credential,
-    requested_role: new URLSearchParams(window.location.search).get("role") || "customer"
-})
+                   var roleSelect = document.getElementById('googleLoginRole');
 
-                    });
+var selectedRole = roleSelect
+    ? roleSelect.value
+    : 'customer';
+
+var response = await fetch(GOOGLE_API_URL, {
+    method: 'POST',
+    headers: {
+        'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+        credential: googleResponse.credential,
+        requested_role: selectedRole
+    })
+});
+
+
 
                     var data = await response.json();
 
@@ -375,7 +389,7 @@ var GOOGLE_API_URL = BACKEND_URL + '/api/users/login/google/';
                 shape: 'rectangular',
                 width: 300,
                 locale: 'en'
-                
+
             }
         );
 

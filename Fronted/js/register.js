@@ -178,7 +178,8 @@ var registerParams = new URLSearchParams(
 );
 
 var requestedRole = registerParams.get("role");
-
+var isGoogleProviderFlow =
+    registerParams.get("google") === "1";
     function showPanel(panelToShow) {
 
         allPanels.forEach(function (panel) {
@@ -824,7 +825,7 @@ else if (requestedRole === "provider") {
     }
 
 
-   
+
 
 /* =========================================================
    PROVIDER SERVICES + CATEGORY FILTER
@@ -1599,9 +1600,9 @@ setTimeout(function () {
         );
     }
 
-                   
 
-                    
+
+
 
     /* =========================================================
        PROVIDER FORM ELEMENTS
@@ -1611,7 +1612,7 @@ setTimeout(function () {
     document.getElementById(
         "providerForm"
     );
-    
+
     var provFullName =
         document.getElementById(
             "provFullName"
@@ -1671,7 +1672,7 @@ var provCity =
             "provBio"
         );
 
-    
+
 
     var provPhoto =
         document.getElementById(
@@ -1687,6 +1688,67 @@ var provCity =
         document.getElementById(
             "providerSuccessAlert"
         );
+/* =========================================================
+   GOOGLE PROVIDER ONBOARDING
+========================================================= */
+
+if (isGoogleProviderFlow) {
+
+    var googleProviderUser = {};
+
+    try {
+        googleProviderUser = JSON.parse(
+            localStorage.getItem("user") || "{}"
+        );
+    } catch (error) {
+        googleProviderUser = {};
+    }
+
+    var googleProviderToken =
+        localStorage.getItem("access_token");
+
+   if (
+    !googleProviderToken ||
+    !["customer", "provider"].includes(googleProviderUser.role)
+) {
+        alert("Please sign in with Google again.");
+        window.location.replace("login.html");
+        return;
+    }
+
+    var googleFullName = [
+        googleProviderUser.first_name,
+        googleProviderUser.last_name
+    ].filter(Boolean).join(" ");
+
+    if (googleFullName) {
+        provFullName.value = googleFullName;
+    }
+
+    provEmail.value = googleProviderUser.email || "";
+    provEmail.readOnly = true;
+
+    // Google users do not need to create another password.
+    provPassword.required = false;
+    provPassword.disabled = true;
+
+    provConfirmPassword.required = false;
+    provConfirmPassword.disabled = true;
+
+    var passwordWrapper =
+        provPassword.closest(".col-md-6");
+
+    var confirmPasswordWrapper =
+        provConfirmPassword.closest(".col-md-6");
+
+    if (passwordWrapper) {
+        passwordWrapper.classList.add("d-none");
+    }
+
+    if (confirmPasswordWrapper) {
+        confirmPasswordWrapper.classList.add("d-none");
+    }
+}
 
 
     /* =========================================================
@@ -1727,7 +1789,7 @@ var provCity =
     );
 
 
-  
+
 
     wireLiveValidation(
         provPassword,
@@ -1906,18 +1968,18 @@ function validateProviderServices() {
 var servicesValid =
     validateProviderServices();
 
-               
 
-                var passwordValid =
-                    validatePasswordField(
-                        provPassword
-                    );
 
-                var confirmValid =
-                    validateConfirmField(
-                        provPassword,
-                        provConfirmPassword
-                    );
+                var passwordValid = isGoogleProviderFlow
+    ? true
+    : validatePasswordField(provPassword);
+
+var confirmValid = isGoogleProviderFlow
+    ? true
+    : validateConfirmField(
+        provPassword,
+        provConfirmPassword
+    );
 
                 var experienceValid =
                     validateNumberField(
@@ -1957,7 +2019,7 @@ var districtValid =
                         20
                     );
 
-                
+
 
                 var photoValid =
                     validateFileInput(
@@ -1990,7 +2052,7 @@ var districtValid =
 provinceValid &&
 districtValid &&
                     bioValid &&
-                    
+
                     photoValid &&
                     termsValid;
 
@@ -2009,22 +2071,26 @@ districtValid &&
                     return;
                 }
 
-                sessionStorage.setItem(
-    "pending_verification_email",
-    provEmail.value.trim()
-);
+               var verificationWindow = null;
 
-sessionStorage.setItem(
-    "pending_verification_role",
-    "provider"
-);
+if (!isGoogleProviderFlow) {
 
-var verificationWindow =
-    window.open("about:blank", "_blank");
+    sessionStorage.setItem(
+        "pending_verification_email",
+        provEmail.value.trim()
+    );
 
-if (!verificationWindow) {
-    alert("Please allow pop-ups to continue email verification.");
-    return;
+    sessionStorage.setItem(
+        "pending_verification_role",
+        "provider"
+    );
+
+    verificationWindow = window.open("about:blank", "_blank");
+
+    if (!verificationWindow) {
+        alert("Please allow pop-ups to continue email verification.");
+        return;
+    }
 }
 
 
@@ -2073,6 +2139,10 @@ if (!verificationWindow) {
 
 
                 try {
+
+                    var accessToken;
+
+if (!isGoogleProviderFlow) {
 
                     /* =============================================
                        STEP 1
@@ -2318,7 +2388,21 @@ await new Promise(function (resolve, reject) {
                     console.log(
                         "Provider login successful."
                     );
+} else {
 
+    // Google user is already authenticated.
+    accessToken = localStorage.getItem("access_token");
+
+    if (!accessToken) {
+        throw new Error(
+            "Google login session expired. Please sign in again."
+        );
+    }
+
+    console.log(
+        "Google provider authenticated successfully."
+    );
+}
 
                     /* =============================================
                        STEP 3
@@ -2341,6 +2425,11 @@ await new Promise(function (resolve, reject) {
 formData.append(
     "category",
     provCategory.value
+);
+
+formData.append(
+    "phone",
+    provPhone.value.trim()
 );
 
                     /* ---------- Services ---------- */
@@ -2570,6 +2659,12 @@ formData.append(
                             block: "start"
                         });
                     }
+                    // Google provider: go to dashboard after successful onboarding.
+if (isGoogleProviderFlow) {
+    setTimeout(function () {
+        window.location.href = "provider-dashboard.html";
+    }, 1500);
+}
 
 
                     /* ---------- Reset form ---------- */
@@ -2595,7 +2690,7 @@ formData.append(
     provDistrict,
     provCity,
     provBio,
-   
+
     provPhoto
 ].forEach(
                         function (input) {
@@ -2620,9 +2715,9 @@ formData.append(
                     }
 
 
-                   
 
-                    
+
+
 
 
                     /* ---------- Reset photo label ---------- */

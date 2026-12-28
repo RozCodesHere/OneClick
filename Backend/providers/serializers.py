@@ -1,6 +1,6 @@
 
 from rest_framework import serializers
-
+from django.db import transaction
 from .models import ProviderProfile, SavedProvider, ProviderWorkPhoto
 from services.models import ProviderService, Service
 from reviews.serializers import ReviewSerializer
@@ -88,7 +88,7 @@ class ProviderSerializer(serializers.ModelSerializer):
             "happy_customers",
             "repeat_customers",
             "average_response_time",
-          
+
         ]
 
         read_only_fields = [
@@ -180,7 +180,7 @@ class ProviderSerializer(serializers.ModelSerializer):
             context=self.context
         ).data
 
-    
+
     # ---------------------------------------------------------
     # PROVIDER STATISTICS
     # ---------------------------------------------------------
@@ -319,7 +319,7 @@ class ProviderSerializer(serializers.ModelSerializer):
             )
         )
 
-        
+
         return [
     {
         "id": provider_service.service.id,
@@ -372,6 +372,12 @@ class SavedProviderSerializer(serializers.ModelSerializer):
 
 class ProviderOnboardingSerializer(serializers.ModelSerializer):
 
+    phone = serializers.CharField(
+        write_only=True,
+        required=True,
+        max_length=15,
+    )
+
     services = serializers.PrimaryKeyRelatedField(
         queryset=Service.objects.filter(is_active=True),
         many=True,
@@ -384,13 +390,14 @@ class ProviderOnboardingSerializer(serializers.ModelSerializer):
 
         fields = [
             "services",
+            "phone",
             "category",
             "experience",
             "address",
             "country",
-"province",
-"district",
-"city",
+            "province",
+            "district",
+            "city",
             "latitude",
             "longitude",
             "bio",
@@ -398,116 +405,80 @@ class ProviderOnboardingSerializer(serializers.ModelSerializer):
             "hourly_rate",
         ]
 
-
-    extra_kwargs = {
-    "category": {
-        "required": False,
-    },
-    "country": {
-        "required": True,
-    },
-    "province": {
-        "required": True,
-    },
-    "district": {
-        "required": True,
-    },
-    "city": {
-        "required": False,
-        "allow_blank": True,
-    },
-}
-
-    # ---------------------------------------------------------
-    # EXPERIENCE VALIDATION
-    # ---------------------------------------------------------
+        extra_kwargs = {
+            "category": {
+                "required": False,
+            },
+            "country": {
+                "required": True,
+            },
+            "province": {
+                "required": True,
+            },
+            "district": {
+                "required": True,
+            },
+            "city": {
+                "required": False,
+                "allow_blank": True,
+            },
+        }
 
     def validate_experience(self, value):
-
         if value < 0:
-
             raise serializers.ValidationError(
                 "Experience cannot be negative."
             )
-
         return value
 
-    # ---------------------------------------------------------
-    # HOURLY RATE VALIDATION
-    # ---------------------------------------------------------
-
     def validate_hourly_rate(self, value):
-
         if value <= 0:
-
             raise serializers.ValidationError(
                 "Hourly rate must be greater than 0."
             )
-
         return value
 
-    # ---------------------------------------------------------
-    # SERVICES VALIDATION
-    # ---------------------------------------------------------
-
     def validate_services(self, value):
-
         if not value:
-
             raise serializers.ValidationError(
                 "Please select at least one service."
             )
-
         return value
 
-    # ---------------------------------------------------------
-    # CREATE PROVIDER PROFILE + SERVICES
-    # ---------------------------------------------------------
 
+    @transaction.atomic
     def create(self, validated_data):
 
         request = self.context["request"]
         user = request.user
 
-        # Prevent duplicate provider profiles
-        if ProviderProfile.objects.filter(
-            user=user
-        ).exists():
-
+        if ProviderProfile.objects.filter(user=user).exists():
             raise serializers.ValidationError(
                 "You already have a provider profile."
             )
 
-        # Get selected services
-        services = validated_data.pop(
-            "services"
-        )
+        # Get phone number and selected services.
+        phone = validated_data.pop("phone")
+        services = validated_data.pop("services")
 
-        # Make sure at least one service exists
         if not services:
-
             raise serializers.ValidationError(
                 "Please select at least one service."
             )
 
-        # Use the first selected service's category
-        # as the provider's primary category.
+        # Set category from the first selected service.
         primary_category = services[0].category
-
-        # Set primary category automatically
         validated_data["category"] = primary_category
 
-        # Change user role to provider
-        user.role = "provider"
+        # Change customer role if necessary.
+        if user.role == "customer":
+            user.role = "provider"
 
-        user.save(
-            update_fields=["role"]
-        )
+        # Save phone for both new and existing providers.
+        user.phone = phone
+        user.save(update_fields=["role", "phone"])
 
-        # Create provider profile.
-        #
-        # New providers always start as PENDING.
-        # The admin must explicitly approve or reject them.
+        # Create provider profile for both customer and provider accounts.
         provider = ProviderProfile.objects.create(
             user=user,
             verification_status=ProviderProfile.PENDING,
@@ -515,10 +486,8 @@ class ProviderOnboardingSerializer(serializers.ModelSerializer):
             **validated_data
         )
 
-        # Create one ProviderService for every
-        # selected service.
+        # Attach selected services to the provider.
         for service in services:
-
             ProviderService.objects.create(
                 provider=provider,
                 service=service,
@@ -527,8 +496,6 @@ class ProviderOnboardingSerializer(serializers.ModelSerializer):
             )
 
         return provider
-
-
 
 
 # =========================================================
