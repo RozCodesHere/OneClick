@@ -148,32 +148,19 @@ class KhaltiInitiateView(APIView):
                 )
 
         payload = {
-            "return_url": settings.KHALTI_RETURN_URL,
-            "website_url": settings.KHALTI_WEBSITE_URL,
-            "amount": amount,
-            "purchase_order_id": f"ONECLICK-{booking.id}-{payment.id}",
-            "purchase_order_name": f"OneClick Booking #{booking.id}",
-            "amount_breakdown": [
-                {
-                    "label": f"OneClick Booking #{booking.id}",
-                    "amount": amount
-                }
-            ],
-            "product_details": [
-                {
-                    "identity": str(booking.id),
-                    "name": f"OneClick Booking #{booking.id}",
-                    "total_price": amount,
-                    "quantity": 1,
-                    "unit_price": amount
-                }
-            ]
-        }
+    "return_url": settings.KHALTI_RETURN_URL,
+    "website_url": settings.KHALTI_WEBSITE_URL,
+    "amount": int(amount),
+    "purchase_order_id": f"ONECLICK-{booking.id}-{payment.id}",
+    "purchase_order_name": f"OneClick Booking #{booking.id}",
+}
 
         headers = {
-            "Authorization": f"Key {settings.KHALTI_SECRET_KEY}",
-            "Content-Type": "application/json"
-        }
+    "Authorization": f"Key {settings.KHALTI_SECRET_KEY}",
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "User-Agent": "OneClick-Payment/1.0",
+}
 
         try:
             response = requests.post(
@@ -186,6 +173,14 @@ class KhaltiInitiateView(APIView):
             print("KHALTI HTTP STATUS:", response.status_code)
             print("KHALTI CONTENT TYPE:", response.headers.get("Content-Type"))
             print("KHALTI RAW RESPONSE:", repr(response.text[:2000]))
+
+            content_type = response.headers.get("Content-Type", "").lower()
+
+            if "application/json" not in content_type:
+             raise ValueError(
+        f"Khalti returned non-JSON response. "
+        f"HTTP {response.status_code}: {response.text[:500]}"
+           )
 
             response.raise_for_status()
             result = response.json()
