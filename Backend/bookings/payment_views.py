@@ -183,6 +183,10 @@ class KhaltiInitiateView(APIView):
                 timeout=20
             )
 
+            print("KHALTI HTTP STATUS:", response.status_code)
+            print("KHALTI CONTENT TYPE:", response.headers.get("Content-Type"))
+            print("KHALTI RAW RESPONSE:", repr(response.text[:2000]))
+
             response.raise_for_status()
             result = response.json()
 
